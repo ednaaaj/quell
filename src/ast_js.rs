@@ -90,6 +90,7 @@ pub fn analyze_js_ts(file: &ScannedFile, config: &QuellConfig) -> (Vec<Finding>,
 
     analyzer.visit_program(&parsed.program);
     analyzer.finalize_resource_leaks();
+    analyzer.check_file_level_smells(code_lines);
 
     let metrics = FileMetrics {
         path: file.rel_path.clone(),
@@ -222,6 +223,39 @@ impl<'a> JsAnalyzer<'a> {
             max_nesting: 0,
             base_nesting: self.nesting,
         });
+    }
+
+    fn check_file_level_smells(&mut self, code_lines: usize) {
+        if code_lines > 500 {
+            self.push_finding(
+                "JS112",
+                "Oversized File",
+                format!("File has {code_lines} lines of code (max recommended: 500)."),
+                Severity::Low,
+                Category::Smell,
+                0,
+                "Split large modules into smaller, focused files by responsibility.",
+            );
+        }
+        // JS114: @ts-ignore / @ts-nocheck suppression comments
+        for (idx, line) in self.file.content.lines().enumerate() {
+            if line.contains("quell-ignore") {
+                continue;
+            }
+            if line.contains("@ts-ignore") || line.contains("@ts-nocheck") {
+                let offset = self.line_starts.get(idx).copied().unwrap_or(0) as u32;
+                self.push_finding(
+                    "JS114",
+                    "TypeScript Suppression (@ts-ignore / @ts-nocheck)",
+                    "Suppressing TypeScript errors hides type bugs and breaks refactoring safety."
+                        .to_string(),
+                    Severity::Low,
+                    Category::Smell,
+                    offset,
+                    "Fix the underlying type error or use `@ts-expect-error` with a short explanation.",
+                );
+            }
+        }
     }
 
     fn finalize_resource_leaks(&mut self) {
@@ -379,6 +413,20 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                 | BinaryOperator::StrictEquality
                 | BinaryOperator::StrictInequality
         ) {
+            // JS113: Self-comparison (x === x / x !== x)
+            if let (Expression::Identifier(l), Expression::Identifier(r)) = (&it.left, &it.right) {
+                if l.name.as_str() == r.name.as_str() {
+                    self.push_finding(
+                        "JS113",
+                        "Identical Self-Comparison",
+                        format!("Comparing `{}` with itself is always constant or a typo.", l.name.as_str()),
+                        Severity::Medium,
+                        Category::Smell,
+                        it.span.start,
+                        "Check for a typo or use `Number.isNaN(x)` if testing for NaN.",
+                    );
+                }
+            }
             // JS016: Non-timing-safe secret/webhook signature comparison (PCI-DSS / OWASP)
             let is_timing_sensitive = |e: &Expression<'_>| {
                 find_expr_ident_name(e)
@@ -473,6 +521,32 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
 
     fn visit_if_statement(&mut self, it: &IfStatement<'a>) {
         self.inc_complexity();
+        if let Statement::BlockStatement(b) = &it.consequent {
+            if b.body.is_empty() {
+                self.push_finding(
+                    "JS110",
+                    "Empty Block Statement",
+                    "Empty `if` block has no effect and obscures intent.".to_string(),
+                    Severity::Low,
+                    Category::Smell,
+                    b.span.start,
+                    "Remove the empty block or implement the intended logic.",
+                );
+            }
+        }
+        if let Some(Statement::BlockStatement(b)) = &it.alternate {
+            if b.body.is_empty() {
+                self.push_finding(
+                    "JS110",
+                    "Empty Block Statement",
+                    "Empty `else` block has no effect.".to_string(),
+                    Severity::Low,
+                    Category::Smell,
+                    b.span.start,
+                    "Remove the empty `else {}` branch.",
+                );
+            }
+        }
         self.enter_nesting();
         walk::walk_if_statement(self, it);
         self.exit_nesting();
@@ -522,6 +596,23 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
 
     fn visit_conditional_expression(&mut self, it: &ConditionalExpression<'a>) {
         self.inc_complexity();
+        if matches!(
+            it.consequent.without_parentheses(),
+            Expression::ConditionalExpression(_)
+        ) || matches!(
+            it.alternate.without_parentheses(),
+            Expression::ConditionalExpression(_)
+        ) {
+            self.push_finding(
+                "JS111",
+                "Nested Ternary Expression",
+                "Nested ternary expressions are hard to read and error-prone.".to_string(),
+                Severity::Low,
+                Category::Smell,
+                it.span.start,
+                "Extract into an `if`/`else` block or a small helper function.",
+            );
+        }
         walk::walk_conditional_expression(self, it);
     }
 

@@ -380,6 +380,97 @@ export function handleWebhook(req: {{ headers: {{ signature: string }}; body: {{
 }
 
 #[test]
+fn test_code_smells_all_languages() {
+    let dir = make_temp_dir("code_smells");
+
+    fs::write(
+        dir.join("smelly.ts"),
+        r#"
+// @ts-ignore
+export function smells(x: number, y: number) {
+  if (x === x) {}
+  return x > 0 ? (y > 0 ? 1 : 2) : 3;
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("smelly.py"),
+        r#"from os import *
+
+def collect(items=[]):
+    if items == None:
+        return []
+    return items
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("smelly.go"),
+        r#"package main
+import . "fmt"
+func run(err error) {
+    if err != nil {}
+    panic("boom")
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("smelly.rs"),
+        r#"#![allow(warnings)]
+pub fn work(v: Option<i32>) -> i32 {
+    let _ = v.unwrap();
+    todo!()
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("Smelly.java"),
+        r#"import java.util.*;
+class Smelly {
+    void go() {
+        try { } catch (Throwable t) {}
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("smelly.php"),
+        r#"<?php
+function run($a, $b) {
+    global $db;
+    $raw = @file_get_contents("a.txt");
+    return $a == $b ? $raw : $db;
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(dir.join("Dockerfile"), "FROM node:latest\nADD app.tar.gz /app\n").unwrap();
+    fs::write(dir.join("bucket.tf"), "resource \"aws_s3_bucket\" \"b\" {\n  force_destroy = true\n}\n").unwrap();
+
+    let (_code, report) = run_quell_json(&dir, &[]);
+    let ids = rule_ids(&report);
+    for expected in [
+        "JS110", "JS111", "JS113", "JS114", "PY101", "PY102", "PY103", "GO101", "GO102", "GO103",
+        "RS101", "RS102", "RS103", "JV101", "JV102", "JV103", "PHP101", "PHP102", "PHP103",
+        "DK101", "DK102", "TF101",
+    ] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn test_clean_repo_passes_and_generates_html_and_sarif() {
     let dir = make_temp_dir("clean_reports");
     fs::write(
