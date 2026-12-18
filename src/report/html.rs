@@ -912,32 +912,9 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     color: var(--muted);
     white-space: nowrap;
   }
-  .graph-legend {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 11.5px;
-    color: var(--muted);
-    padding-left: 8px;
-    border-left: 1px solid var(--border);
-  }
-  .graph-legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-  }
-  .graph-hub-ring {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    border: 1.5px solid var(--text-2);
-    background: transparent;
-    flex-shrink: 0;
-  }
   .graph-stage {
     position: relative;
-    height: 580px;
+    height: 600px;
     background: var(--bg);
     overflow: hidden;
     user-select: none;
@@ -964,18 +941,87 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     background: var(--bg);
     z-index: 5;
   }
-  .graph-hint {
+  .graph-float-legend {
     position: absolute;
     left: 12px;
-    bottom: 10px;
-    font-size: 11px;
-    color: var(--muted);
+    bottom: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 6px 10px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 5px;
-    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    color: var(--muted);
     pointer-events: none;
-    opacity: 0.88;
+    z-index: 8;
+    opacity: 0.94;
+  }
+  .graph-leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .graph-leg-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .graph-leg-file {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #334155;
+    border: 1.5px solid var(--muted);
+    flex-shrink: 0;
+  }
+  [data-theme="dark"] .graph-leg-file {
+    background: #e2e8f0;
+  }
+  .cat-secret { background: #e11d48; }
+  .cat-security { background: #d97706; }
+  .cat-data_leak { background: #0891b2; }
+  .cat-resource_leak { background: #059669; }
+  .cat-smell { background: #4f46e5; }
+  .cat-duplication { background: #7c3aed; }
+  [data-theme="dark"] .cat-secret { background: #f43f5e; }
+  [data-theme="dark"] .cat-security { background: #f59e0b; }
+  [data-theme="dark"] .cat-data_leak { background: #22d3ee; }
+  [data-theme="dark"] .cat-resource_leak { background: #34d399; }
+  [data-theme="dark"] .cat-smell { background: #818cf8; }
+  [data-theme="dark"] .cat-duplication { background: #c084fc; }
+
+  .graph-tooltip {
+    position: absolute;
+    z-index: 15;
+    pointer-events: none;
+    max-width: 300px;
+    padding: 8px 10px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  }
+  .graph-tt-title {
+    font-weight: 600;
+    color: var(--text);
+    word-break: break-word;
+    margin-bottom: 3px;
+  }
+  .graph-tt-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
   }
   .graph-inspector {
     position: absolute;
@@ -1128,7 +1174,7 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     .row-body { padding-left: 0; }
     .repo-meta { display: none; }
     .graph-stage { height: 480px; }
-    .graph-legend { display: none; }
+    .graph-float-legend { max-width: calc(100% - 24px); }
     .graph-inspector { width: 100%; }
   }
 </style>
@@ -1980,12 +2026,70 @@ function baseName(p) {
   return parts[parts.length - 1] || p;
 }
 
+function normalizeGraphCat(cat) {
+  if (cat === 'secret' || cat === 'security' || cat === 'data_leak' || cat === 'resource_leak' || cat === 'duplication') {
+    return cat;
+  }
+  return 'smell';
+}
+
+function shortRuleTitle(title, ruleId) {
+  let t = String(title || ruleId || '').trim();
+  t = t.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  t = t.replace(/^(Avoid|Detected|Potential|Possible|Unsafe|Insecure)\s+/i, '');
+  if (t.length > 22) {
+    const cut = t.slice(0, 22);
+    const sp = cut.lastIndexOf(' ');
+    t = (sp > 10 ? cut.slice(0, sp) : cut).trim();
+  }
+  return t || ruleId;
+}
+
+function hexToRgba(hex, alpha) {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getGraphPalette() {
+  const cs = getComputedStyle(document.documentElement);
+  const g = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
+  const isDark = theme === 'dark';
+  return {
+    bg: g('--bg', isDark ? '#0a0c10' : '#fbfbfc'),
+    surface: g('--surface', isDark ? '#11141b' : '#ffffff'),
+    text: g('--text', isDark ? '#eceef2' : '#111827'),
+    muted: g('--muted', isDark ? '#8b93a1' : '#6b7280'),
+    border: g('--border', isDark ? '#21262f' : '#e5e7eb'),
+    fileFill: isDark ? '#e2e8f0' : '#334155',
+    cat: isDark ? {
+      secret: '#f43f5e',
+      security: '#f59e0b',
+      data_leak: '#22d3ee',
+      resource_leak: '#34d399',
+      smell: '#818cf8',
+      complexity: '#818cf8',
+      duplication: '#c084fc'
+    } : {
+      secret: '#e11d48',
+      security: '#d97706',
+      data_leak: '#0891b2',
+      resource_leak: '#059669',
+      smell: '#4f46e5',
+      complexity: '#4f46e5',
+      duplication: '#7c3aed'
+    }
+  };
+}
+
 function buildGraphData(filterMode) {
   const fileMap = new Map();
   const getFileEntry = (path) => {
     let e = fileMap.get(path);
     if (!e) {
-      e = { path, findings: [], dups: [], maxRank: -1, severity: 'dup' };
+      e = { path, findings: [], dups: [], maxRank: -1, severity: 'dup', primaryCat: 'duplication', catCounts: {} };
       fileMap.set(path, e);
     }
     return e;
@@ -1999,9 +2103,12 @@ function buildGraphData(filterMode) {
       const entry = getFileEntry(f.file);
       entry.findings.push(f);
       const r = SEV_RANK[f.severity] || 1;
+      const c = normalizeGraphCat(f.category);
+      entry.catCounts[c] = (entry.catCounts[c] || 0) + 1;
       if (r > entry.maxRank) {
         entry.maxRank = r;
         entry.severity = f.severity;
+        entry.primaryCat = c;
       }
     }
   }
@@ -2011,11 +2118,11 @@ function buildGraphData(filterMode) {
       const d = report.duplicates[i];
       const ea = getFileEntry(d.file_a);
       ea.dups.push(d);
-      if (ea.maxRank < 0) { ea.maxRank = 0; ea.severity = 'dup'; }
+      if (ea.maxRank < 0) { ea.maxRank = 0; ea.severity = 'dup'; ea.primaryCat = 'duplication'; }
       if (d.file_b !== d.file_a) {
         const eb = getFileEntry(d.file_b);
         eb.dups.push(d);
-        if (eb.maxRank < 0) { eb.maxRank = 0; eb.severity = 'dup'; }
+        if (eb.maxRank < 0) { eb.maxRank = 0; eb.severity = 'dup'; eb.primaryCat = 'duplication'; }
       }
     }
   }
@@ -2031,6 +2138,8 @@ function buildGraphData(filterMode) {
   const keptSet = new Set(keptFiles.map(f => f.path));
 
   const nodes = [];
+  const fileNodes = [];
+  const hubNodes = [];
   const nodeById = new Map();
   const ruleMap = new Map();
 
@@ -2042,48 +2151,74 @@ function buildGraphData(filterMode) {
       kind: 'file',
       label: baseName(fe.path),
       fullLabel: fe.path,
+      ruleId: '',
+      category: fe.primaryCat,
       severity: fe.severity,
       count: total,
-      radius: Math.min(15, 4.8 + Math.sqrt(total) * 2.0),
+      radius: Math.min(7, 4.5 + Math.sqrt(total) * 0.65),
       findings: fe.findings,
       dups: fe.dups,
       neighbors: new Set(),
+      primaryHubId: null,
       x: 0, y: 0, vx: 0, vy: 0
     };
     nodes.push(node);
+    fileNodes.push(node);
     nodeById.set(node.id, node);
 
+    const fileRuleCounts = new Map();
     for (let j = 0; j < fe.findings.length; j++) {
       const f = fe.findings[j];
+      fileRuleCounts.set(f.rule_id, (fileRuleCounts.get(f.rule_id) || 0) + 1);
       let rm = ruleMap.get(f.rule_id);
       if (!rm) {
-        rm = { rule_id: f.rule_id, title: f.title, severity: f.severity, maxRank: SEV_RANK[f.severity] || 1, findings: [] };
+        rm = {
+          rule_id: f.rule_id,
+          title: f.title,
+          category: normalizeGraphCat(f.category),
+          severity: f.severity,
+          maxRank: SEV_RANK[f.severity] || 1,
+          findings: [],
+          filesSet: new Set()
+        };
         ruleMap.set(f.rule_id, rm);
       }
       rm.findings.push(f);
+      rm.filesSet.add(f.file);
       const r = SEV_RANK[f.severity] || 1;
       if (r > rm.maxRank) { rm.maxRank = r; rm.severity = f.severity; }
     }
+
+    let bestRule = null, bestCnt = 0;
+    for (const [rid, cnt] of fileRuleCounts.entries()) {
+      if (cnt > bestCnt) { bestCnt = cnt; bestRule = rid; }
+    }
+    if (bestRule) node.primaryHubId = 'rule:' + bestRule;
   }
 
   const edges = [];
   const ruleEdgeSeen = new Map();
 
   for (const rm of ruleMap.values()) {
+    const shortName = shortRuleTitle(rm.title, rm.rule_id);
     const hub = {
       id: 'rule:' + rm.rule_id,
       kind: 'rule',
-      label: rm.rule_id,
-      fullLabel: `${rm.rule_id} — ${rm.title}`,
+      label: `${shortName} (${rm.findings.length})`,
+      fullLabel: rm.title || rm.rule_id,
+      ruleId: rm.rule_id,
+      category: rm.category,
       severity: rm.severity,
       count: rm.findings.length,
-      radius: Math.min(20, 9.5 + Math.sqrt(rm.findings.length) * 1.45),
+      fileCount: rm.filesSet.size,
+      radius: Math.min(16, 11 + Math.sqrt(rm.findings.length) * 0.85),
       findings: rm.findings,
       dups: [],
       neighbors: new Set(),
       x: 0, y: 0, vx: 0, vy: 0
     };
     nodes.push(hub);
+    hubNodes.push(hub);
     nodeById.set(hub.id, hub);
 
     for (let j = 0; j < rm.findings.length; j++) {
@@ -2094,7 +2229,7 @@ function buildGraphData(filterMode) {
       if (!edge) {
         const fNode = nodeById.get(fid);
         if (!fNode) continue;
-        edge = { source: fNode, target: hub, kind: 'finding', weight: 1 };
+        edge = { source: fNode, target: hub, kind: 'finding', category: hub.category, weight: 1 };
         edges.push(edge);
         ruleEdgeSeen.set(eKey, edge);
         fNode.neighbors.add(hub.id);
@@ -2119,24 +2254,30 @@ function buildGraphData(filterMode) {
           dupHub = {
             id: 'rule:Duplication',
             kind: 'rule',
-            label: 'Duplication',
-            fullLabel: 'Duplication — Same-file duplicated blocks',
+            label: 'Duplication (0)',
+            fullLabel: 'Same-file Duplicated Code',
+            ruleId: 'DUP',
+            category: 'duplication',
             severity: 'dup',
             count: 0,
-            radius: 13,
+            fileCount: 0,
+            radius: 12,
             findings: [],
             dups: [],
             neighbors: new Set(),
             x: 0, y: 0, vx: 0, vy: 0
           };
           nodes.push(dupHub);
+          hubNodes.push(dupHub);
           nodeById.set(dupHub.id, dupHub);
         }
         dupHub.dups.push(d);
         dupHub.count = dupHub.dups.length;
+        dupHub.label = `Duplication (${dupHub.count})`;
+        if (!na.primaryHubId) na.primaryHubId = dupHub.id;
         const ek = na.id + '<->' + dupHub.id;
         if (!dupEdgeSeen.has(ek)) {
-          const edge = { source: na, target: dupHub, kind: 'dup', weight: d.lines };
+          const edge = { source: na, target: dupHub, kind: 'dup', category: 'duplication', weight: d.lines };
           edges.push(edge);
           dupEdgeSeen.set(ek, edge);
           na.neighbors.add(dupHub.id);
@@ -2146,7 +2287,7 @@ function buildGraphData(filterMode) {
         const ek = na.id < nb.id ? na.id + '<->' + nb.id : nb.id + '<->' + na.id;
         let edge = dupEdgeSeen.get(ek);
         if (!edge) {
-          edge = { source: na, target: nb, kind: 'dup', weight: d.lines };
+          edge = { source: na, target: nb, kind: 'dup', category: 'duplication', weight: d.lines };
           edges.push(edge);
           dupEdgeSeen.set(ek, edge);
           na.neighbors.add(nb.id);
@@ -2156,25 +2297,44 @@ function buildGraphData(filterMode) {
         }
       }
     }
+    if (dupHub) dupHub.fileCount = dupHub.neighbors.size;
   }
 
-  // Deterministic golden-angle initial positions (hubs inner, files outer)
-  const golden = 2.399963229728653;
-  let hubIdx = 0, fileIdx = 0;
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    if (n.kind === 'rule') {
-      const r = 45 + Math.sqrt(hubIdx + 1) * 32;
-      const a = hubIdx * golden;
-      n.x = Math.cos(a) * r;
-      n.y = Math.sin(a) * r;
-      hubIdx++;
+  // Spread Rule Hubs evenly on a wide circle, then place each hub's File Nodes radially outside it
+  const hubCount = hubNodes.length;
+  const hubRingR = hubCount <= 1 ? 0 : Math.max(180, hubCount * 42);
+  const hubAngles = new Map();
+  const hubChildCounts = new Map();
+
+  for (let i = 0; i < hubCount; i++) {
+    const h = hubNodes[i];
+    const angle = (i / Math.max(1, hubCount)) * Math.PI * 2 - Math.PI / 2;
+    h.x = Math.cos(angle) * hubRingR;
+    h.y = Math.sin(angle) * hubRingR;
+    hubAngles.set(h.id, angle);
+    hubChildCounts.set(h.id, 0);
+  }
+
+  let orphanIdx = 0;
+  for (let i = 0; i < fileNodes.length; i++) {
+    const fn = fileNodes[i];
+    const hid = fn.primaryHubId;
+    if (hid && hubAngles.has(hid)) {
+      const hub = nodeById.get(hid);
+      const baseAngle = hubAngles.get(hid);
+      const childIdx = hubChildCounts.get(hid);
+      hubChildCounts.set(hid, childIdx + 1);
+      const spread = ((childIdx % 2 === 0 ? 1 : -1) * Math.ceil(childIdx / 2)) * 0.24;
+      const a = baseAngle + spread;
+      const dist = 110 + (childIdx % 3) * 28;
+      fn.x = hub.x + Math.cos(a) * dist;
+      fn.y = hub.y + Math.sin(a) * dist;
     } else {
-      const r = 120 + Math.sqrt(fileIdx + 1) * 24;
-      const a = fileIdx * golden + 0.5;
-      n.x = Math.cos(a) * r;
-      n.y = Math.sin(a) * r;
-      fileIdx++;
+      const a = orphanIdx * 2.399963229728653;
+      const r = hubRingR + 130 + (orphanIdx % 4) * 24;
+      fn.x = Math.cos(a) * r;
+      fn.y = Math.sin(a) * r;
+      orphanIdx++;
     }
   }
 
@@ -2185,35 +2345,49 @@ function buildGraphData(filterMode) {
   graphState.hovered = null;
   graphState.selected = null;
   graphState.dragging = null;
-  graphState.panX = 0;
-  graphState.panY = 0;
-  graphState.zoom = nodes.length > 90 ? 0.72 : (nodes.length > 40 ? 0.88 : 1.0);
   graphState.alpha = 1.0;
+
+  // Run 180 physics warmup ticks synchronously so clusters start clean & untangled
+  for (let t = 0; t < 180; t++) {
+    stepGraphPhysics();
+  }
+  graphState.alpha = 0.06;
+  fitGraphToView(60);
 }
 
-function getGraphPalette() {
-  const cs = getComputedStyle(document.documentElement);
-  const g = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
-  const isDark = theme === 'dark';
-  return {
-    bg: g('--bg', isDark ? '#0a0c10' : '#fbfbfc'),
-    surface: g('--surface', isDark ? '#11141b' : '#ffffff'),
-    text: g('--text', isDark ? '#eceef2' : '#111827'),
-    muted: g('--muted', isDark ? '#8b93a1' : '#6b7280'),
-    border: g('--border', isDark ? '#21262f' : '#e5e7eb'),
-    edge: isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(100, 116, 139, 0.25)',
-    edgeHi: isDark ? 'rgba(236, 238, 242, 0.72)' : 'rgba(17, 24, 39, 0.65)',
-    dupEdge: isDark ? 'rgba(129, 140, 248, 0.45)' : 'rgba(99, 102, 241, 0.45)',
-    dupEdgeHi: g('--dup', '#6366f1'),
-    sev: {
-      critical: g('--crit', '#dc2626'),
-      high: g('--high', '#d97706'),
-      medium: g('--med', '#ca8a04'),
-      low: g('--low', '#2563eb'),
-      info: g('--low', '#2563eb'),
-      dup: g('--dup', '#6366f1')
-    }
-  };
+function fitGraphToView(pad = 60) {
+  const nodes = graphState.nodes;
+  if (!nodes.length) {
+    graphState.panX = 0;
+    graphState.panY = 0;
+    graphState.zoom = 1;
+    return;
+  }
+  const canvas = document.getElementById('graphCanvas');
+  const rect = canvas ? canvas.getBoundingClientRect() : null;
+  const w = (rect && rect.width) ? rect.width : (graphState.width || 960);
+  const h = (rect && rect.height) ? rect.height : (graphState.height || 600);
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const margin = n.radius + (n.kind === 'rule' ? 42 : 16);
+    if (n.x - margin < minX) minX = n.x - margin;
+    if (n.x + margin > maxX) maxX = n.x + margin;
+    if (n.y - margin < minY) minY = n.y - margin;
+    if (n.y + margin > maxY) maxY = n.y + margin;
+  }
+  const spanX = Math.max(120, maxX - minX);
+  const spanY = Math.max(120, maxY - minY);
+  const availW = Math.max(200, w - pad * 2);
+  const availH = Math.max(200, h - pad * 2);
+  const zoom = Math.max(0.22, Math.min(1.5, Math.min(availW / spanX, availH / spanY)));
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  graphState.zoom = zoom;
+  graphState.panX = -cx * zoom;
+  graphState.panY = -cy * zoom;
 }
 
 function stepGraphPhysics() {
@@ -2223,8 +2397,7 @@ function stepGraphPhysics() {
   if (!n) return;
 
   const alpha = graphState.alpha;
-  const repulsion = 2100;
-  const gravity = 0.032;
+  const gravity = 0.014;
 
   for (let i = 0; i < n; i++) {
     const a = nodes[i];
@@ -2234,11 +2407,16 @@ function stepGraphPhysics() {
       let dy = b.y - a.y;
       let distSq = dx * dx + dy * dy;
       if (distSq < 1) { dx = 0.5; dy = 0.5; distSq = 0.5; }
-      const minDist = (a.radius + b.radius) * 1.8;
-      if (distSq > 160000) continue; // cutoff at 400px for speed
+      const bothHubs = a.kind === 'rule' && b.kind === 'rule';
+      const eitherHub = a.kind === 'rule' || b.kind === 'rule';
+      const cutoff = bothHubs ? 900000 : 360000;
+      if (distSq > cutoff) continue;
+
+      const repel = bothHubs ? 4800 : (eitherHub ? 2600 : 1600);
+      const minDist = bothHubs ? 140 : (a.radius + b.radius) * 2.4;
       const dist = Math.sqrt(distSq);
-      let force = (repulsion / distSq) * alpha;
-      if (dist < minDist) force += (minDist - dist) * 0.28;
+      let force = (repel / distSq) * alpha;
+      if (dist < minDist) force += (minDist - dist) * 0.25;
       const fx = (dx / dist) * force;
       const fy = (dy / dist) * force;
       if (a !== graphState.dragging) { a.vx -= fx; a.vy -= fy; }
@@ -2253,8 +2431,8 @@ function stepGraphPhysics() {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-    const rest = e.kind === 'dup' ? 105 : 88;
-    const k = e.kind === 'dup' ? 0.035 : 0.045;
+    const rest = e.kind === 'dup' ? 145 : 130;
+    const k = e.kind === 'dup' ? 0.028 : 0.042;
     const f = (dist - rest) * k * alpha;
     const fx = (dx / dist) * f;
     const fy = (dy / dist) * f;
@@ -2273,7 +2451,7 @@ function stepGraphPhysics() {
     node.vy += -node.y * gravity * alpha;
     node.vx *= 0.80;
     node.vy *= 0.80;
-    const maxV = 18;
+    const maxV = 20;
     if (node.vx > maxV) node.vx = maxV;
     else if (node.vx < -maxV) node.vx = -maxV;
     if (node.vy > maxV) node.vy = maxV;
@@ -2282,7 +2460,11 @@ function stepGraphPhysics() {
     node.y += node.vy;
   }
 
-  graphState.alpha *= 0.972;
+  graphState.alpha *= 0.978;
+}
+
+function boxesOverlap(a, b) {
+  return !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
 }
 
 function drawGraph() {
@@ -2309,6 +2491,8 @@ function drawGraph() {
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, rect.width, rect.height);
 
+  // World-space transform for edges & nodes
+  ctx.save();
   ctx.translate(rect.width / 2 + graphState.panX, rect.height / 2 + graphState.panY);
   ctx.scale(graphState.zoom, graphState.zoom);
 
@@ -2316,90 +2500,188 @@ function drawGraph() {
   const nodes = graphState.nodes;
   const edges = graphState.edges;
 
-  // Draw edges
+  // 1. Draw edges (category-tinted at 0.22 idle, 0.85 on hover)
   for (let i = 0; i < edges.length; i++) {
     const e = edges[i];
     const isConnected = focus && (e.source === focus || e.target === focus);
+    const catHex = pal.cat[e.category] || pal.cat.smell;
+    const edgeAlpha = focus ? (isConnected ? 0.85 : 0.06) : (e.kind === 'dup' ? 0.30 : 0.22);
+
     ctx.save();
-    if (focus && !isConnected) ctx.globalAlpha = 0.10;
     ctx.beginPath();
-    if (e.kind === 'dup') {
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = isConnected ? pal.dupEdgeHi : pal.dupEdge;
-      ctx.lineWidth = isConnected ? 1.8 / graphState.zoom : 1.1 / graphState.zoom;
-    } else {
-      ctx.strokeStyle = isConnected ? pal.edgeHi : pal.edge;
-      ctx.lineWidth = isConnected ? 1.5 / graphState.zoom : 0.9 / graphState.zoom;
-    }
+    if (e.kind === 'dup') ctx.setLineDash([4 / graphState.zoom, 4 / graphState.zoom]);
+    ctx.strokeStyle = hexToRgba(catHex, edgeAlpha);
+    ctx.lineWidth = (isConnected ? 1.7 : 1.0) / Math.max(0.5, graphState.zoom);
     ctx.moveTo(e.source.x, e.source.y);
     ctx.lineTo(e.target.x, e.target.y);
     ctx.stroke();
     ctx.restore();
   }
 
-  // Draw nodes
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    const isFocus = focus === n;
-    const isNeighbor = focus && focus.neighbors.has(n.id);
-    const dimmed = focus && !isFocus && !isNeighbor;
-    const color = pal.sev[n.severity] || pal.sev.low;
+  // 2. Draw File Nodes first, then Hub Nodes on top
+  for (let pass = 0; pass < 2; pass++) {
+    const wantHub = pass === 1;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if ((n.kind === 'rule') !== wantHub) continue;
+      const isFocus = focus === n;
+      const isNeighbor = focus && focus.neighbors.has(n.id);
+      const dimmed = focus && !isFocus && !isNeighbor;
+      const catColor = pal.cat[n.category] || pal.cat.smell;
 
-    ctx.save();
-    if (dimmed) ctx.globalAlpha = 0.16;
+      ctx.save();
+      if (dimmed) ctx.globalAlpha = 0.14;
 
-    if (n.kind === 'rule') {
-      ctx.beginPath();
-      ctx.arc(n.x, n.y, n.radius + 3, 0, Math.PI * 2);
-      ctx.fillStyle = pal.bg;
-      ctx.fill();
-      ctx.lineWidth = (isFocus ? 2.2 : 1.3) / Math.max(0.7, graphState.zoom);
-      ctx.strokeStyle = color;
-      ctx.stroke();
+      if (wantHub) {
+        // Subtle outer halo + solid category-colored hub
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius + 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(catColor, isFocus ? 0.24 : 0.13);
+        ctx.fill();
+        ctx.lineWidth = (isFocus ? 1.8 : 1.1) / Math.max(0.6, graphState.zoom);
+        ctx.strokeStyle = hexToRgba(catColor, isFocus ? 0.9 : 0.45);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+        ctx.fillStyle = catColor;
+        ctx.fill();
+        if (isFocus) {
+          ctx.lineWidth = 2 / Math.max(0.6, graphState.zoom);
+          ctx.strokeStyle = pal.text;
+          ctx.stroke();
+        }
+      } else {
+        // Neutral file node with crisp 1.5px category stroke
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+        ctx.fillStyle = pal.fileFill;
+        ctx.fill();
+        ctx.lineWidth = (isFocus ? 2.2 : 1.5) / Math.max(0.65, graphState.zoom);
+        ctx.strokeStyle = isFocus ? pal.text : catColor;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
+  }
+  ctx.restore();
 
-    ctx.beginPath();
-    ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
-    ctx.fillStyle = color;
-    ctx.fill();
+  // 3. Draw crisp screen-space labels with strict 2D bounding-box collision detection
+  const toScreen = (wx, wy) => ({
+    x: rect.width / 2 + graphState.panX + wx * graphState.zoom,
+    y: rect.height / 2 + graphState.panY + wy * graphState.zoom
+  });
 
-    if (isFocus) {
-      ctx.lineWidth = 2 / Math.max(0.7, graphState.zoom);
-      ctx.strokeStyle = pal.text;
-      ctx.stroke();
+  const hubsSorted = nodes.filter(n => n.kind === 'rule').sort((a, b) => b.count - a.count);
+  const filesSorted = nodes.filter(n => n.kind === 'file').sort((a, b) => b.count - a.count);
+
+  const candidates = [];
+  const seenIds = new Set();
+  const pushCand = (n, priority) => {
+    if (!n || seenIds.has(n.id)) return;
+    seenIds.add(n.id);
+    candidates.push({ n, priority });
+  };
+
+  if (focus) pushCand(focus, 0);
+  for (let i = 0; i < hubsSorted.length; i++) pushCand(hubsSorted[i], 1);
+  if (focus) {
+    for (let i = 0; i < filesSorted.length; i++) {
+      if (focus.neighbors.has(filesSorted[i].id)) pushCand(filesSorted[i], 2);
     }
-    ctx.restore();
+  } else {
+    for (let i = 0; i < filesSorted.length; i++) pushCand(filesSorted[i], 3);
   }
 
-  // Draw crisp labels
-  const fontSize = Math.max(9.5, Math.min(12.5, 11 / Math.sqrt(graphState.zoom)));
-  ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif`;
+  const placedBoxes = [];
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
 
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
+  for (let i = 0; i < candidates.length; i++) {
+    const { n, priority } = candidates[i];
     const isFocus = focus === n;
     const isNeighbor = focus && focus.neighbors.has(n.id);
-    const showLabel = isFocus || isNeighbor ||
-      (n.kind === 'rule' && graphState.zoom >= 0.45 && !focus) ||
-      (n.kind === 'file' && !focus && (graphState.zoom >= 1.15 || (nodes.length <= 45 && n.count >= 2)));
-    if (!showLabel) continue;
+    const isHub = n.kind === 'rule';
+
+    // Keep idle file labels clean unless zoomed in or modest node count
+    if (!isHub && !isFocus && !isNeighbor && graphState.zoom < 0.72 && nodes.length > 55) continue;
+
+    const pt = toScreen(n.x, n.y);
+    if (pt.x < -80 || pt.x > rect.width + 80 || pt.y < -40 || pt.y > rect.height + 40) continue;
+
+    const fontSize = isHub ? 11.5 : 10.5;
+    ctx.font = `${isHub || isFocus ? '600' : '500'} ${fontSize}px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif`;
+    const rawLabel = n.label;
+    const labelText = rawLabel.length > 26 ? rawLabel.slice(0, 24) + '...' : rawLabel;
+    const tw = ctx.measureText(labelText).width;
+    const yOff = pt.y + n.radius * graphState.zoom + (isHub ? 7 : 5);
+    const box = [pt.x - tw / 2 - 5, yOff - 2, pt.x + tw / 2 + 5, yOff + fontSize + 3];
+
+    let collides = false;
+    for (let b = 0; b < placedBoxes.length; b++) {
+      if (boxesOverlap(box, placedBoxes[b])) {
+        collides = true;
+        break;
+      }
+    }
+    if (collides && !isFocus) continue;
+    placedBoxes.push(box);
 
     ctx.save();
-    if (focus && !isFocus && !isNeighbor) ctx.globalAlpha = 0.15;
-    const yOff = n.y + n.radius + (n.kind === 'rule' ? 6 : 4);
-    const labelText = n.label.length > 28 ? n.label.slice(0, 26) + '...' : n.label;
-    ctx.lineWidth = 3.2 / Math.max(0.7, graphState.zoom);
+    if (focus && !isFocus && !isNeighbor) ctx.globalAlpha = 0.16;
+    ctx.lineWidth = 3.2;
     ctx.strokeStyle = pal.bg;
     ctx.lineJoin = 'round';
-    ctx.strokeText(labelText, n.x, yOff);
-    ctx.fillStyle = isFocus ? pal.text : (n.kind === 'rule' ? pal.text : pal.muted);
-    ctx.fillText(labelText, n.x, yOff);
+    ctx.strokeText(labelText, pt.x, yOff);
+    ctx.fillStyle = (isFocus || isHub) ? pal.text : pal.muted;
+    ctx.fillText(labelText, pt.x, yOff);
     ctx.restore();
   }
 
   ctx.restore();
+}
+
+function updateGraphTooltip(node, clientX, clientY) {
+  const tt = document.getElementById('graphTooltip');
+  const stage = document.getElementById('graphStage');
+  if (!tt || !stage) return;
+  if (!node || graphState.dragging || graphState.panning) {
+    tt.classList.add('hidden');
+    return;
+  }
+  const rect = stage.getBoundingClientRect();
+  const catLabel = node.category.replace('_', ' ');
+  if (node.kind === 'rule') {
+    tt.innerHTML = `
+      <div class="graph-tt-title">${esc(node.fullLabel)}</div>
+      <div class="graph-tt-meta">
+        <span class="graph-leg-dot cat-${esc(node.category)}"></span>
+        <span class="mono">${esc(node.ruleId)}</span>
+        <span>&middot;</span>
+        <span>${esc(catLabel)}</span>
+        <span>&middot;</span>
+        <span class="num">${fmtNum(node.count)} issues in ${fmtNum(node.fileCount || node.neighbors.size)} files</span>
+      </div>`;
+  } else {
+    const dupNote = node.dups.length ? ` &middot; ${node.dups.length} dup` : '';
+    tt.innerHTML = `
+      <div class="graph-tt-title mono">${esc(node.fullLabel)}</div>
+      <div class="graph-tt-meta">
+        <span class="graph-leg-dot cat-${esc(node.category)}"></span>
+        <span>${esc(node.severity.toUpperCase())}</span>
+        <span>&middot;</span>
+        <span class="num">${fmtNum(node.findings.length)} issues${dupNote}</span>
+      </div>`;
+  }
+  tt.classList.remove('hidden');
+  let x = clientX - rect.left + 14;
+  let y = clientY - rect.top + 14;
+  const tw = tt.offsetWidth || 220;
+  const th = tt.offsetHeight || 52;
+  if (x + tw > rect.width - 12) x = clientX - rect.left - tw - 12;
+  if (y + th > rect.height - 12) y = clientY - rect.top - th - 12;
+  tt.style.left = Math.max(8, x) + 'px';
+  tt.style.top = Math.max(8, y) + 'px';
 }
 
 function startGraphLoop() {
@@ -2440,13 +2722,18 @@ function screenToWorld(clientX, clientY) {
 }
 
 function hitTestNode(wx, wy) {
-  const pad = 6 / graphState.zoom;
-  for (let i = graphState.nodes.length - 1; i >= 0; i--) {
-    const n = graphState.nodes[i];
-    const dx = wx - n.x;
-    const dy = wy - n.y;
-    const r = n.radius + pad;
-    if (dx * dx + dy * dy <= r * r) return n;
+  const pad = 7 / Math.max(0.4, graphState.zoom);
+  // Check hubs first so they are easy to click
+  for (let pass = 0; pass < 2; pass++) {
+    const wantHub = pass === 0;
+    for (let i = graphState.nodes.length - 1; i >= 0; i--) {
+      const n = graphState.nodes[i];
+      if ((n.kind === 'rule') !== wantHub) continue;
+      const dx = wx - n.x;
+      const dy = wy - n.y;
+      const r = n.radius + pad;
+      if (dx * dx + dy * dy <= r * r) return n;
+    }
   }
   return null;
 }
@@ -2503,11 +2790,14 @@ function renderGraphInspector() {
   }
 
   const filterLabel = n.findings.length ? 'Filter in Findings' : 'View in Duplicates';
+  const kindMeta = n.kind === 'rule'
+    ? `Rule Hub &middot; <span class="mono">${esc(n.ruleId)}</span>`
+    : 'File Node';
   el.innerHTML = `
     <div class="inspector-head">
       <div style="min-width:0">
-        <div class="inspector-kind"><span class="sev-dot dot-${esc(n.severity)}"></span>${n.kind === 'rule' ? 'Rule Hub' : 'File Node'}</div>
-        <div class="inspector-title mono">${esc(n.fullLabel)}</div>
+        <div class="inspector-kind"><span class="graph-leg-dot cat-${esc(n.category)}"></span><span>${kindMeta}</span></div>
+        <div class="inspector-title ${n.kind === 'file' ? 'mono' : ''}">${esc(n.fullLabel)}</div>
       </div>
       <button class="btn ghost" id="closeInspector" aria-label="Close inspector">${ICONS.close}</button>
     </div>
@@ -2554,19 +2844,11 @@ function mountGraphPane() {
             <option value="dups" ${graphState.filter === 'dups' ? 'selected' : ''}>Duplicates Only</option>
           </select>
           <span id="graphStats" class="graph-stats num"></span>
-          <span class="graph-legend">
-            <span class="graph-legend-item"><span class="graph-hub-ring"></span>Hub</span>
-            <span class="graph-legend-item"><span class="sev-dot dot-critical"></span>Critical</span>
-            <span class="graph-legend-item"><span class="sev-dot dot-high"></span>High</span>
-            <span class="graph-legend-item"><span class="sev-dot dot-medium"></span>Medium</span>
-            <span class="graph-legend-item"><span class="sev-dot dot-low"></span>Low</span>
-            <span class="graph-legend-item"><span class="sev-dot dot-dup"></span>Duplication</span>
-          </span>
         </div>
         <div class="graph-toolbar-right">
           <button class="btn" id="graphZoomIn" title="Zoom in">${ICONS.zoomIn}<span>Zoom In</span></button>
           <button class="btn" id="graphZoomOut" title="Zoom out">${ICONS.zoomOut}<span>Zoom Out</span></button>
-          <button class="btn" id="graphReset" title="Reset pan and zoom">${ICONS.reset}<span>Reset View</span></button>
+          <button class="btn" id="graphReset" title="Fit graph to view">${ICONS.reset}<span>Reset View</span></button>
           <button class="btn" id="graphRelayout" title="Re-run force layout">${ICONS.layout}<span>Re-layout</span></button>
         </div>
       </div>
@@ -2576,7 +2858,16 @@ function mountGraphPane() {
           <span>No nodes match this graph filter.</span>
           <button class="btn" id="graphShowAllBtn">Show All Issues</button>
         </div>
-        <div class="graph-hint">Drag nodes &middot; Scroll to zoom &middot; Click node to inspect</div>
+        <div class="graph-float-legend" aria-label="Graph legend">
+          <span class="graph-leg-item"><span class="graph-leg-dot cat-secret"></span>Secret</span>
+          <span class="graph-leg-item"><span class="graph-leg-dot cat-security"></span>Security</span>
+          <span class="graph-leg-item"><span class="graph-leg-dot cat-data_leak"></span>Data Leak</span>
+          <span class="graph-leg-item"><span class="graph-leg-dot cat-resource_leak"></span>Resource Leak</span>
+          <span class="graph-leg-item"><span class="graph-leg-dot cat-smell"></span>Smell</span>
+          <span class="graph-leg-item"><span class="graph-leg-dot cat-duplication"></span>Duplicate</span>
+          <span class="graph-leg-item"><span class="graph-leg-file"></span>File</span>
+        </div>
+        <div id="graphTooltip" class="graph-tooltip hidden"></div>
         <aside id="graphInspector" class="graph-inspector hidden" aria-label="Node inspector"></aside>
       </div>
     </div>
@@ -2606,13 +2897,11 @@ function mountGraphPane() {
     drawGraph();
   };
   document.getElementById('graphZoomOut').onclick = () => {
-    graphState.zoom = Math.max(0.25, graphState.zoom / 1.25);
+    graphState.zoom = Math.max(0.2, graphState.zoom / 1.25);
     drawGraph();
   };
   document.getElementById('graphReset').onclick = () => {
-    graphState.panX = 0;
-    graphState.panY = 0;
-    graphState.zoom = graphState.nodes.length > 90 ? 0.72 : (graphState.nodes.length > 40 ? 0.88 : 1.0);
+    fitGraphToView(60);
     drawGraph();
   };
   document.getElementById('graphRelayout').onclick = () => {
@@ -2632,12 +2921,12 @@ function mountGraphPane() {
     const n = graphState.selected;
     if (!n) return;
     if (e.target.closest('#inspectorCopyBtn')) {
-      copyText(buildAiPrompt(n.findings, n.dups), `Copied AI Fix Prompt for ${n.label}`);
+      copyText(buildAiPrompt(n.findings, n.dups), `Copied AI Fix Prompt for ${n.ruleId || n.label}`);
       return;
     }
     if (e.target.closest('#inspectorFilterBtn')) {
       if (n.findings.length > 0) {
-        query = n.kind === 'file' ? n.fullLabel : n.label;
+        query = n.kind === 'file' ? n.fullLabel : n.ruleId;
         sevFilter = 'all';
         catFilter = 'all';
         hideFixed = false;
@@ -2662,6 +2951,7 @@ function mountGraphPane() {
     graphState.lastPtrX = e.clientX;
     graphState.lastPtrY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
+    updateGraphTooltip(null);
     if (hit) {
       graphState.dragging = hit;
       graphState.alpha = Math.max(graphState.alpha, 0.22);
@@ -2704,6 +2994,16 @@ function mountGraphPane() {
       canvas.classList.toggle('is-pointer', !!hit);
       drawGraph();
     }
+    updateGraphTooltip(hit, e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    if (graphState.hovered) {
+      graphState.hovered = null;
+      canvas.classList.remove('is-pointer');
+      drawGraph();
+    }
+    updateGraphTooltip(null);
   });
 
   const endPointer = (e) => {
@@ -2734,7 +3034,7 @@ function mountGraphPane() {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    const nextZoom = Math.max(0.25, Math.min(3.5, graphState.zoom * factor));
+    const nextZoom = Math.max(0.2, Math.min(3.5, graphState.zoom * factor));
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left - rect.width / 2;
     const my = e.clientY - rect.top - rect.height / 2;
