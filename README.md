@@ -19,29 +19,29 @@ Catch leaked secrets, security bugs, and duplicated code locally before they rea
 
 ## Installation
 
-### Prerequisites
-- [Rust](https://rustup.rs/) (for building the native binary locally)
-- Node.js `>= 18`
+### Via npm (Recommended)
 
-### Local Build & Global Link
+```bash
+# Run directly without installing
+npx quell-scan
+
+# Or install as a dev dependency
+npm install -D quell-scan
+```
+
+### Via Cargo (Rust)
+
+```bash
+cargo install --git https://github.com/ednaaaj/quell
+```
+
+### From Source
 
 ```bash
 git clone https://github.com/ednaaaj/quell.git
 cd quell
 cargo build --release
 npm link
-```
-
-Now run `quell` from any repository on your machine:
-
-```bash
-quell
-```
-
-### Run Without Global Install
-
-```bash
-node /path/to/quell/bin/quell.mjs ./path/to/your-project
 ```
 
 ## Usage
