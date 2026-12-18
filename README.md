@@ -8,14 +8,14 @@ Generates a self-contained offline **HTML report** (like Jest/Vitest coverage) w
 
 ## Purpose
 
-Running a full SonarQube server (JVM + PostgreSQL + Elasticsearch) is heavy for local development, pre-commit hooks, and fast CI pipelines. **`quell`** gives you the high-value 80/20 checks in a single **~3.3 MB** native binary that scans in **milliseconds**:
+Catch leaked secrets, security bugs, and duplicated code locally before they reach production — with zero servers, databases, or heavy setup. **`quell`** runs as a single **~3.3 MB** binary and finishes in milliseconds.
 
-- **Zero infrastructure** — runs locally, in pre-commit hooks (`--staged`), or in CI/CD (`--diff origin/main`).
-- **Prevents real leaks before push** — detects 25+ secret/credential types (AWS, GitHub, GitLab, Stripe, webhook secrets, DB URLs, Luhn-validated credit card PANs), masks every secret in output, and filters dummy placeholders.
-- **Deep JS/TS/React AST analysis** — powered by Rust's `oxc_parser` for XSS, SQLi, command injection, weak crypto, non-timing-safe signature comparison, `localStorage` tokens, `console.log` PII/CVV leaks, `useEffect` / `addEventListener` / `setInterval` leaks, complexity, and React smells.
-- **Multi-language & IaC security** — lightweight checks for Python, Go, Rust, Java/Kotlin, PHP, Dockerfile, Terraform, YAML (Kubernetes/Compose), and `.env`.
-- **Duplicate code & function reuse detection** — side-by-side uncompiled source diff with enclosing function detection.
-- **AI-ready remediation** — select one, several, or all findings/duplicates in the HTML report and click **Copy AI Fix Prompt** to paste exact file locations, code, and fix steps into your AI coding assistant.
+- **Local-first & CI-ready** — run on your machine, in pre-commit hooks (`--staged`), or on PR diffs (`--diff origin/main`).
+- **Stop secret & data leaks** — catches API keys, tokens, DB URLs, and credit card numbers, masks them in reports, and ignores dummy placeholders.
+- **JS, TS & React checks** — finds XSS, SQL/command injection, weak crypto, unsafe webhook checks, memory leaks (`useEffect` / `setInterval` / listeners), and complex code.
+- **Multi-language & config coverage** — scans Python, Go, Rust, Java, PHP, Dockerfile, Terraform, YAML, and `.env` files.
+- **Duplicate code viewer** — highlights copied blocks side-by-side and points out functions you can reuse.
+- **One-click AI fix prompts** — select one or more issues in the HTML report and copy a ready-to-paste prompt with exact file paths, code, and fix steps.
 
 ## Installation
 
