@@ -884,14 +884,14 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     gap: 8px;
   }
 
-  /* Graph View — Obsidian-style interactive canvas */
-  .graph-shell {
+  /* Hotspot Map — Treemap Heatmap & 3-Column Sankey Flow */
+  .hm-shell {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
   }
-  .graph-toolbar {
+  .hm-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -901,34 +901,224 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
   }
-  .graph-toolbar-left, .graph-toolbar-right {
+  .hm-toolbar-left, .hm-toolbar-right {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
-  .graph-stats {
+  .seg-ctrl {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg-btn {
+    appearance: none;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 10px;
+    height: 26px;
+    font-family: inherit;
     font-size: 12px;
+    font-weight: 500;
     color: var(--muted);
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .hm-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--muted);
+    padding-left: 8px;
+    border-left: 1px solid var(--border);
+  }
+  .hm-leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     white-space: nowrap;
   }
-  .graph-stage {
+  .hm-leg-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    border: 1px solid transparent;
+    flex-shrink: 0;
+  }
+  .sw-clean { background: #dcfce7; border-color: #86efac; }
+  .sw-low { background: #dbeafe; border-color: #93c5fd; }
+  .sw-medium { background: #fef3c7; border-color: #fcd34d; }
+  .sw-high { background: #ffedd5; border-color: #fdba74; }
+  .sw-critical { background: #fee2e2; border-color: #fca5a5; }
+  [data-theme="dark"] .sw-clean { background: #102a1d; border-color: #22543d; }
+  [data-theme="dark"] .sw-low { background: #12233d; border-color: #254b82; }
+  [data-theme="dark"] .sw-medium { background: #2c210b; border-color: #5c4314; }
+  [data-theme="dark"] .sw-high { background: #311a0b; border-color: #6b3614; }
+  [data-theme="dark"] .sw-critical { background: #33131a; border-color: #702231; }
+
+  .hm-breadcrumb-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 8px 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .hm-crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .hm-crumb {
+    appearance: none;
+    background: none;
+    border: none;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .hm-crumb:hover { background: var(--surface-2); color: var(--text); }
+  .hm-crumb.current { color: var(--text); font-weight: 600; cursor: default; }
+  .hm-crumb.current:hover { background: none; }
+  .hm-crumb-sep { color: var(--border-strong); user-select: none; }
+  .hm-crumb-meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+  .hm-stage {
     position: relative;
-    height: 600px;
+    height: 560px;
     background: var(--bg);
     overflow: hidden;
-    user-select: none;
-    touch-action: none;
   }
-  .graph-canvas {
+  .tm-wrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    padding: 8px;
+  }
+  .tm-canvas {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .tm-tile {
+    position: absolute;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    overflow: hidden;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 2px;
+    transition: filter 110ms ease, border-color 110ms ease;
+  }
+  .tm-tile:hover {
+    filter: brightness(0.96);
+    border-color: var(--text-2);
+    z-index: 3;
+  }
+  [data-theme="dark"] .tm-tile:hover {
+    filter: brightness(1.16);
+    border-color: var(--text);
+  }
+  .tm-tile.sev-clean { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+  .tm-tile.sev-low { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+  .tm-tile.sev-medium { background: #fefce8; border-color: #fde68a; color: #92400e; }
+  .tm-tile.sev-high { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+  .tm-tile.sev-critical { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+  [data-theme="dark"] .tm-tile.sev-clean { background: #0d1f16; border-color: #1c3d2a; color: #4ade80; }
+  [data-theme="dark"] .tm-tile.sev-low { background: #101c2e; border-color: #1e3a5f; color: #60a5fa; }
+  [data-theme="dark"] .tm-tile.sev-medium { background: #241c0b; border-color: #4a3712; color: #facc15; }
+  [data-theme="dark"] .tm-tile.sev-high { background: #29160a; border-color: #542c12; color: #fb923c; }
+  [data-theme="dark"] .tm-tile.sev-critical { background: #2a1015; border-color: #5c1d27; color: #fb7185; }
+
+  .tm-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
+  .tm-name {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .tm-count {
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.85;
+    flex-shrink: 0;
+  }
+  .tm-sub {
+    font-size: 11px;
+    opacity: 0.72;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Sankey Flow SVG */
+  .flow-svg {
     width: 100%;
     height: 100%;
     display: block;
-    cursor: grab;
   }
-  .graph-canvas.is-pointer { cursor: pointer; }
-  .graph-canvas.is-grabbing { cursor: grabbing; }
-  .graph-empty {
+  .flow-col-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    fill: var(--muted);
+  }
+  .flow-bar {
+    cursor: pointer;
+    transition: opacity 120ms ease;
+  }
+  .flow-label {
+    font-size: 11.5px;
+    font-weight: 500;
+    fill: var(--text);
+    cursor: pointer;
+    transition: opacity 120ms ease;
+  }
+  .flow-label-count {
+    fill: var(--muted);
+    font-weight: 400;
+  }
+  .flow-ribbon {
+    cursor: pointer;
+    transition: opacity 120ms ease;
+  }
+  .flow-dim { opacity: 0.12 !important; }
+  .flow-hi { opacity: 0.78 !important; }
+
+  .hm-empty {
     position: absolute;
     inset: 0;
     display: flex;
@@ -941,94 +1131,41 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     background: var(--bg);
     z-index: 5;
   }
-  .graph-float-legend {
-    position: absolute;
-    left: 12px;
-    bottom: 12px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    padding: 6px 10px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font-size: 11px;
-    color: var(--muted);
-    pointer-events: none;
-    z-index: 8;
-    opacity: 0.94;
-  }
-  .graph-leg-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    white-space: nowrap;
-  }
-  .graph-leg-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-  .graph-leg-file {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #334155;
-    border: 1.5px solid var(--muted);
-    flex-shrink: 0;
-  }
-  [data-theme="dark"] .graph-leg-file {
-    background: #e2e8f0;
-  }
-  .cat-secret { background: #e11d48; }
-  .cat-security { background: #d97706; }
-  .cat-data_leak { background: #0891b2; }
-  .cat-resource_leak { background: #059669; }
-  .cat-smell { background: #4f46e5; }
-  .cat-duplication { background: #7c3aed; }
-  [data-theme="dark"] .cat-secret { background: #f43f5e; }
-  [data-theme="dark"] .cat-security { background: #f59e0b; }
-  [data-theme="dark"] .cat-data_leak { background: #22d3ee; }
-  [data-theme="dark"] .cat-resource_leak { background: #34d399; }
-  [data-theme="dark"] .cat-smell { background: #818cf8; }
-  [data-theme="dark"] .cat-duplication { background: #c084fc; }
-
-  .graph-tooltip {
+  .hm-tooltip {
     position: absolute;
     z-index: 15;
     pointer-events: none;
-    max-width: 300px;
+    max-width: 320px;
     padding: 8px 10px;
     background: var(--surface);
     border: 1px solid var(--border-strong);
     border-radius: 6px;
     font-size: 12px;
-    line-height: 1.4;
+    line-height: 1.45;
     color: var(--text);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
   }
-  .graph-tt-title {
+  .hm-tt-title {
     font-weight: 600;
     color: var(--text);
-    word-break: break-word;
-    margin-bottom: 3px;
+    word-break: break-all;
+    margin-bottom: 4px;
   }
-  .graph-tt-meta {
+  .hm-tt-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 6px 10px;
     font-size: 11px;
     color: var(--muted);
   }
-  .graph-inspector {
+
+  .hm-inspector {
     position: absolute;
     top: 0;
     right: 0;
     bottom: 0;
-    width: 350px;
+    width: 360px;
     max-width: 100%;
     background: var(--surface);
     border-left: 1px solid var(--border);
@@ -1047,7 +1184,7 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
   .inspector-kind {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
@@ -1173,9 +1310,9 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     .dup-grid { grid-template-columns: 1fr; }
     .row-body { padding-left: 0; }
     .repo-meta { display: none; }
-    .graph-stage { height: 480px; }
-    .graph-float-legend { max-width: calc(100% - 24px); }
-    .graph-inspector { width: 100%; }
+    .hm-stage { height: 480px; }
+    .hm-legend { display: none; }
+    .hm-inspector { width: 100%; }
   }
 </style>
 </head>
@@ -1196,11 +1333,7 @@ const ICONS = {
   code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
   alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
-  graph: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><line x1="8.3" y1="6.8" x2="15.5" y2="7"/><line x1="7.4" y1="8.2" x2="10.8" y2="15.8"/><line x1="16.7" y1="9.2" x2="13.3" y2="15.8"/></svg>',
-  zoomIn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>',
-  zoomOut: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>',
-  reset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>',
-  layout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>',
+  treemap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/><rect x="15" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="11" width="6" height="10" rx="1.5"/><rect x="3" y="15" width="10" height="6" rx="1.5"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>'
 };
@@ -1423,7 +1556,7 @@ function mountShell() {
           <button class="tab" role="tab" data-tab="findings">Findings <span class="tab-count num">${fmtNum(report.findings.length)}</span></button>
           <button class="tab" role="tab" data-tab="duplicates">Duplicates <span class="tab-count num">${fmtNum(report.duplicates.length)}</span></button>
           <button class="tab" role="tab" data-tab="files">Files <span class="tab-count num">${fmtNum(report.files.length)}</span></button>
-          <button class="tab" role="tab" data-tab="graph">${ICONS.graph}<span>Graph View</span></button>
+          <button class="tab" role="tab" data-tab="hotspots">${ICONS.treemap}<span>Hotspot Map</span></button>
         </div>
         <div id="tab-actions" class="tab-actions"></div>
       </div>
@@ -1458,7 +1591,7 @@ function mountShell() {
 
       <section id="pane-duplicates" class="hidden"></section>
       <section id="pane-files" class="hidden"></section>
-      <section id="pane-graph" class="hidden"></section>
+      <section id="pane-hotspots" class="hidden"></section>
     </main>
   `;
 
@@ -1467,7 +1600,7 @@ function mountShell() {
     localStorage.setItem(THEME_KEY, theme);
     document.documentElement.setAttribute('data-theme', theme);
     renderThemeBtn();
-    if (activeTab === 'graph') drawGraph();
+    if (activeTab === 'hotspots' && hmState.mode === 'flow') renderHotspotView();
   };
 
   document.getElementById('copySelectedBtn').onclick = () => {
@@ -1979,46 +2112,27 @@ function renderFiles() {
     </div>`;
 }
 
-/* ---------------- Obsidian-Style Interactive Graph View ---------------- */
-const MAX_GRAPH_FILES = 120;
-const SEV_RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 1, dup: 0 };
+/* ---------------- Hotspot Map: Squarified Treemap & 3-Column Sankey Flow ---------------- */
+const SEV_RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 1, clean: 0 };
+const CAT_LABELS = {
+  secret: 'Secret',
+  security: 'Security',
+  data_leak: 'Data Leak',
+  resource_leak: 'Resource Leak',
+  complexity: 'Complexity',
+  smell: 'Smell'
+};
 
-function computeDefaultGraphFilter() {
-  const affected = new Set();
-  let hasCritHigh = false;
-  for (let i = 0; i < report.findings.length; i++) {
-    const f = report.findings[i];
-    affected.add(f.file);
-    if (f.severity === 'critical' || f.severity === 'high') hasCritHigh = true;
-  }
-  for (let i = 0; i < report.duplicates.length; i++) {
-    affected.add(report.duplicates[i].file_a);
-    affected.add(report.duplicates[i].file_b);
-  }
-  return (affected.size > MAX_GRAPH_FILES && hasCritHigh) ? 'crit_high' : 'all';
-}
-
-const graphState = {
+const hmState = {
   mounted: false,
-  filter: computeDefaultGraphFilter(),
-  nodes: [],
-  edges: [],
-  totalAffectedFiles: 0,
-  cappedFiles: 0,
-  panX: 0,
-  panY: 0,
-  zoom: 1,
-  alpha: 0,
-  rafId: null,
-  hovered: null,
-  selected: null,
-  dragging: null,
-  panning: false,
-  dragMoved: false,
-  lastPtrX: 0,
-  lastPtrY: 0,
-  width: 0,
-  height: 0
+  mode: 'treemap',     // 'treemap' | 'flow'
+  scope: 'all',        // 'all' | 'crit_high' | 'sec_leaks'
+  sizeBy: 'issues',    // 'issues' | 'lines'
+  path: [],            // drilled folder segments
+  tree: null,
+  inspector: null,     // { kind, title, subtitle, filterType, filterVal, findings, dups }
+  tileMap: new Map(),
+  flowNodes: new Map()
 };
 
 function baseName(p) {
@@ -2026,744 +2140,649 @@ function baseName(p) {
   return parts[parts.length - 1] || p;
 }
 
-function normalizeGraphCat(cat) {
-  if (cat === 'secret' || cat === 'security' || cat === 'data_leak' || cat === 'resource_leak' || cat === 'duplication') {
-    return cat;
-  }
-  return 'smell';
-}
-
 function shortRuleTitle(title, ruleId) {
   let t = String(title || ruleId || '').trim();
   t = t.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
   t = t.replace(/^(Avoid|Detected|Potential|Possible|Unsafe|Insecure)\s+/i, '');
-  if (t.length > 22) {
-    const cut = t.slice(0, 22);
+  if (t.length > 24) {
+    const cut = t.slice(0, 24);
     const sp = cut.lastIndexOf(' ');
     t = (sp > 10 ? cut.slice(0, sp) : cut).trim();
   }
   return t || ruleId;
 }
 
-function hexToRgba(hex, alpha) {
-  const h = hex.replace('#', '');
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+function getScopedFindings(scope) {
+  if (scope === 'all') return report.findings;
+  const out = [];
+  for (let i = 0; i < report.findings.length; i++) {
+    const f = report.findings[i];
+    if (scope === 'crit_high' && (f.severity === 'critical' || f.severity === 'high')) out.push(f);
+    else if (scope === 'sec_leaks' && (f.category === 'secret' || f.category === 'security' || f.category === 'data_leak' || f.category === 'resource_leak')) out.push(f);
+  }
+  return out;
 }
 
-function getGraphPalette() {
-  const cs = getComputedStyle(document.documentElement);
-  const g = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
+function getFlowCatColor(cat) {
   const isDark = theme === 'dark';
-  return {
-    bg: g('--bg', isDark ? '#0a0c10' : '#fbfbfc'),
-    surface: g('--surface', isDark ? '#11141b' : '#ffffff'),
-    text: g('--text', isDark ? '#eceef2' : '#111827'),
-    muted: g('--muted', isDark ? '#8b93a1' : '#6b7280'),
-    border: g('--border', isDark ? '#21262f' : '#e5e7eb'),
-    fileFill: isDark ? '#e2e8f0' : '#334155',
-    cat: isDark ? {
-      secret: '#f43f5e',
-      security: '#f59e0b',
-      data_leak: '#22d3ee',
-      resource_leak: '#34d399',
-      smell: '#818cf8',
-      complexity: '#818cf8',
-      duplication: '#c084fc'
-    } : {
-      secret: '#e11d48',
-      security: '#d97706',
-      data_leak: '#0891b2',
-      resource_leak: '#059669',
-      smell: '#4f46e5',
-      complexity: '#4f46e5',
-      duplication: '#7c3aed'
-    }
+  const map = isDark ? {
+    secret: '#f43f5e',
+    security: '#f59e0b',
+    data_leak: '#22d3ee',
+    resource_leak: '#34d399',
+    complexity: '#818cf8',
+    smell: '#a78bfa'
+  } : {
+    secret: '#e11d48',
+    security: '#d97706',
+    data_leak: '#0891b2',
+    resource_leak: '#059669',
+    complexity: '#4f46e5',
+    smell: '#7c3aed'
   };
+  return map[cat] || map.smell;
 }
 
-function buildGraphData(filterMode) {
-  const fileMap = new Map();
-  const getFileEntry = (path) => {
-    let e = fileMap.get(path);
+function buildHotspotTree(scope) {
+  const findings = getScopedFindings(scope);
+  const fileInfo = new Map();
+
+  const ensureFile = (rawPath) => {
+    const p = String(rawPath).replace(/\\/g, '/').replace(/^\.\//, '');
+    let e = fileInfo.get(p);
     if (!e) {
-      e = { path, findings: [], dups: [], maxRank: -1, severity: 'dup', primaryCat: 'duplication', catCounts: {} };
-      fileMap.set(path, e);
+      e = { path: p, lines: 1, findings: [], dups: [] };
+      fileInfo.set(p, e);
     }
     return e;
   };
 
-  if (filterMode !== 'dups') {
-    for (let i = 0; i < report.findings.length; i++) {
-      const f = report.findings[i];
-      if (filterMode === 'crit_high' && f.severity !== 'critical' && f.severity !== 'high') continue;
-      if (filterMode === 'sec_leaks' && f.category !== 'secret' && f.category !== 'security' && f.category !== 'data_leak' && f.category !== 'resource_leak') continue;
-      const entry = getFileEntry(f.file);
-      entry.findings.push(f);
-      const r = SEV_RANK[f.severity] || 1;
-      const c = normalizeGraphCat(f.category);
-      entry.catCounts[c] = (entry.catCounts[c] || 0) + 1;
-      if (r > entry.maxRank) {
-        entry.maxRank = r;
-        entry.severity = f.severity;
-        entry.primaryCat = c;
-      }
-    }
+  for (let i = 0; i < report.files.length; i++) {
+    const f = report.files[i];
+    const e = ensureFile(f.path);
+    e.lines = Math.max(1, f.code_lines || f.lines || 1);
   }
-
-  if (filterMode === 'all' || filterMode === 'dups') {
+  for (let i = 0; i < findings.length; i++) {
+    ensureFile(findings[i].file).findings.push(findings[i]);
+  }
+  if (scope === 'all') {
     for (let i = 0; i < report.duplicates.length; i++) {
       const d = report.duplicates[i];
-      const ea = getFileEntry(d.file_a);
-      ea.dups.push(d);
-      if (ea.maxRank < 0) { ea.maxRank = 0; ea.severity = 'dup'; ea.primaryCat = 'duplication'; }
-      if (d.file_b !== d.file_a) {
-        const eb = getFileEntry(d.file_b);
-        eb.dups.push(d);
-        if (eb.maxRank < 0) { eb.maxRank = 0; eb.severity = 'dup'; eb.primaryCat = 'duplication'; }
-      }
+      ensureFile(d.file_a).dups.push(d);
+      if (d.file_b !== d.file_a) ensureFile(d.file_b).dups.push(d);
     }
   }
 
-  const allFiles = Array.from(fileMap.values());
-  allFiles.sort((a, b) => {
-    const scoreA = (a.maxRank + 1) * 10000 + (a.findings.length * 10) + a.dups.length;
-    const scoreB = (b.maxRank + 1) * 10000 + (b.findings.length * 10) + b.dups.length;
-    return scoreB - scoreA;
+  const makeFolder = (name, path) => ({
+    kind: 'folder',
+    name,
+    path,
+    children: new Map(),
+    fileCount: 0,
+    lines: 0,
+    findings: [],
+    dups: [],
+    sevCounts: { critical: 0, high: 0, medium: 0, low: 0 },
+    worstRank: 0,
+    worstSev: 'clean',
+    effortMins: 0
   });
 
-  const keptFiles = allFiles.slice(0, MAX_GRAPH_FILES);
-  const keptSet = new Set(keptFiles.map(f => f.path));
+  const root = makeFolder('All', '');
 
-  const nodes = [];
-  const fileNodes = [];
-  const hubNodes = [];
-  const nodeById = new Map();
-  const ruleMap = new Map();
+  for (const fe of fileInfo.values()) {
+    const segs = fe.path.split('/').filter(Boolean);
+    if (!segs.length) continue;
 
-  for (let i = 0; i < keptFiles.length; i++) {
-    const fe = keptFiles[i];
-    const total = fe.findings.length + fe.dups.length;
-    const node = {
-      id: 'file:' + fe.path,
+    const fSev = { critical: 0, high: 0, medium: 0, low: 0 };
+    let worstRank = 0, worstSev = 'clean', effortMins = 0;
+    for (let i = 0; i < fe.findings.length; i++) {
+      const f = fe.findings[i];
+      effortMins += (f.effort_mins || 10);
+      const sev = f.severity === 'info' ? 'low' : f.severity;
+      if (fSev[sev] !== undefined) fSev[sev]++;
+      const r = SEV_RANK[sev] || 1;
+      if (r > worstRank) { worstRank = r; worstSev = sev; }
+    }
+
+    const fileNode = {
       kind: 'file',
-      label: baseName(fe.path),
-      fullLabel: fe.path,
-      ruleId: '',
-      category: fe.primaryCat,
-      severity: fe.severity,
-      count: total,
-      radius: Math.min(7, 4.5 + Math.sqrt(total) * 0.65),
+      name: segs[segs.length - 1],
+      path: fe.path,
+      fileCount: 1,
+      lines: fe.lines,
       findings: fe.findings,
       dups: fe.dups,
-      neighbors: new Set(),
-      primaryHubId: null,
-      x: 0, y: 0, vx: 0, vy: 0
+      sevCounts: fSev,
+      worstRank,
+      worstSev,
+      effortMins
     };
-    nodes.push(node);
-    fileNodes.push(node);
-    nodeById.set(node.id, node);
 
-    const fileRuleCounts = new Map();
-    for (let j = 0; j < fe.findings.length; j++) {
-      const f = fe.findings[j];
-      fileRuleCounts.set(f.rule_id, (fileRuleCounts.get(f.rule_id) || 0) + 1);
-      let rm = ruleMap.get(f.rule_id);
-      if (!rm) {
-        rm = {
-          rule_id: f.rule_id,
-          title: f.title,
-          category: normalizeGraphCat(f.category),
-          severity: f.severity,
-          maxRank: SEV_RANK[f.severity] || 1,
-          findings: [],
-          filesSet: new Set()
-        };
-        ruleMap.set(f.rule_id, rm);
+    let cur = root;
+    const addStats = (folder) => {
+      folder.fileCount += 1;
+      folder.lines += fe.lines;
+      folder.effortMins += effortMins;
+      folder.sevCounts.critical += fSev.critical;
+      folder.sevCounts.high += fSev.high;
+      folder.sevCounts.medium += fSev.medium;
+      folder.sevCounts.low += fSev.low;
+      if (worstRank > folder.worstRank) {
+        folder.worstRank = worstRank;
+        folder.worstSev = worstSev;
       }
-      rm.findings.push(f);
-      rm.filesSet.add(f.file);
-      const r = SEV_RANK[f.severity] || 1;
-      if (r > rm.maxRank) { rm.maxRank = r; rm.severity = f.severity; }
-    }
-
-    let bestRule = null, bestCnt = 0;
-    for (const [rid, cnt] of fileRuleCounts.entries()) {
-      if (cnt > bestCnt) { bestCnt = cnt; bestRule = rid; }
-    }
-    if (bestRule) node.primaryHubId = 'rule:' + bestRule;
-  }
-
-  const edges = [];
-  const ruleEdgeSeen = new Map();
-
-  for (const rm of ruleMap.values()) {
-    const shortName = shortRuleTitle(rm.title, rm.rule_id);
-    const hub = {
-      id: 'rule:' + rm.rule_id,
-      kind: 'rule',
-      label: `${shortName} (${rm.findings.length})`,
-      fullLabel: rm.title || rm.rule_id,
-      ruleId: rm.rule_id,
-      category: rm.category,
-      severity: rm.severity,
-      count: rm.findings.length,
-      fileCount: rm.filesSet.size,
-      radius: Math.min(16, 11 + Math.sqrt(rm.findings.length) * 0.85),
-      findings: rm.findings,
-      dups: [],
-      neighbors: new Set(),
-      x: 0, y: 0, vx: 0, vy: 0
+      for (let k = 0; k < fe.findings.length; k++) folder.findings.push(fe.findings[k]);
+      for (let k = 0; k < fe.dups.length; k++) folder.dups.push(fe.dups[k]);
     };
-    nodes.push(hub);
-    hubNodes.push(hub);
-    nodeById.set(hub.id, hub);
 
-    for (let j = 0; j < rm.findings.length; j++) {
-      const f = rm.findings[j];
-      const fid = 'file:' + f.file;
-      const eKey = fid + '->' + hub.id;
-      let edge = ruleEdgeSeen.get(eKey);
-      if (!edge) {
-        const fNode = nodeById.get(fid);
-        if (!fNode) continue;
-        edge = { source: fNode, target: hub, kind: 'finding', category: hub.category, weight: 1 };
-        edges.push(edge);
-        ruleEdgeSeen.set(eKey, edge);
-        fNode.neighbors.add(hub.id);
-        hub.neighbors.add(fNode.id);
-      } else {
-        edge.weight++;
+    addStats(root);
+    let prefix = '';
+    for (let s = 0; s < segs.length - 1; s++) {
+      const seg = segs[s];
+      prefix = prefix ? prefix + '/' + seg : seg;
+      let next = cur.children.get(seg);
+      if (!next) {
+        next = makeFolder(seg, prefix);
+        cur.children.set(seg, next);
       }
+      addStats(next);
+      cur = next;
     }
+    cur.children.set(fileNode.name, fileNode);
   }
 
-  if (filterMode === 'all' || filterMode === 'dups') {
-    const dupEdgeSeen = new Map();
-    let dupHub = null;
-    for (let i = 0; i < report.duplicates.length; i++) {
-      const d = report.duplicates[i];
-      if (!keptSet.has(d.file_a) || !keptSet.has(d.file_b)) continue;
-      const na = nodeById.get('file:' + d.file_a);
-      const nb = nodeById.get('file:' + d.file_b);
-      if (!na || !nb) continue;
-      if (na.id === nb.id) {
-        if (!dupHub) {
-          dupHub = {
-            id: 'rule:Duplication',
-            kind: 'rule',
-            label: 'Duplication (0)',
-            fullLabel: 'Same-file Duplicated Code',
-            ruleId: 'DUP',
-            category: 'duplication',
-            severity: 'dup',
-            count: 0,
-            fileCount: 0,
-            radius: 12,
-            findings: [],
-            dups: [],
-            neighbors: new Set(),
-            x: 0, y: 0, vx: 0, vy: 0
-          };
-          nodes.push(dupHub);
-          hubNodes.push(dupHub);
-          nodeById.set(dupHub.id, dupHub);
-        }
-        dupHub.dups.push(d);
-        dupHub.count = dupHub.dups.length;
-        dupHub.label = `Duplication (${dupHub.count})`;
-        if (!na.primaryHubId) na.primaryHubId = dupHub.id;
-        const ek = na.id + '<->' + dupHub.id;
-        if (!dupEdgeSeen.has(ek)) {
-          const edge = { source: na, target: dupHub, kind: 'dup', category: 'duplication', weight: d.lines };
-          edges.push(edge);
-          dupEdgeSeen.set(ek, edge);
-          na.neighbors.add(dupHub.id);
-          dupHub.neighbors.add(na.id);
-        }
-      } else {
-        const ek = na.id < nb.id ? na.id + '<->' + nb.id : nb.id + '<->' + na.id;
-        let edge = dupEdgeSeen.get(ek);
-        if (!edge) {
-          edge = { source: na, target: nb, kind: 'dup', category: 'duplication', weight: d.lines };
-          edges.push(edge);
-          dupEdgeSeen.set(ek, edge);
-          na.neighbors.add(nb.id);
-          nb.neighbors.add(na.id);
-        } else {
-          edge.weight += d.lines;
-        }
-      }
-    }
-    if (dupHub) dupHub.fileCount = dupHub.neighbors.size;
-  }
-
-  // Spread Rule Hubs evenly on a wide circle, then place each hub's File Nodes radially outside it
-  const hubCount = hubNodes.length;
-  const hubRingR = hubCount <= 1 ? 0 : Math.max(180, hubCount * 42);
-  const hubAngles = new Map();
-  const hubChildCounts = new Map();
-
-  for (let i = 0; i < hubCount; i++) {
-    const h = hubNodes[i];
-    const angle = (i / Math.max(1, hubCount)) * Math.PI * 2 - Math.PI / 2;
-    h.x = Math.cos(angle) * hubRingR;
-    h.y = Math.sin(angle) * hubRingR;
-    hubAngles.set(h.id, angle);
-    hubChildCounts.set(h.id, 0);
-  }
-
-  let orphanIdx = 0;
-  for (let i = 0; i < fileNodes.length; i++) {
-    const fn = fileNodes[i];
-    const hid = fn.primaryHubId;
-    if (hid && hubAngles.has(hid)) {
-      const hub = nodeById.get(hid);
-      const baseAngle = hubAngles.get(hid);
-      const childIdx = hubChildCounts.get(hid);
-      hubChildCounts.set(hid, childIdx + 1);
-      const spread = ((childIdx % 2 === 0 ? 1 : -1) * Math.ceil(childIdx / 2)) * 0.24;
-      const a = baseAngle + spread;
-      const dist = 110 + (childIdx % 3) * 28;
-      fn.x = hub.x + Math.cos(a) * dist;
-      fn.y = hub.y + Math.sin(a) * dist;
-    } else {
-      const a = orphanIdx * 2.399963229728653;
-      const r = hubRingR + 130 + (orphanIdx % 4) * 24;
-      fn.x = Math.cos(a) * r;
-      fn.y = Math.sin(a) * r;
-      orphanIdx++;
-    }
-  }
-
-  graphState.nodes = nodes;
-  graphState.edges = edges;
-  graphState.totalAffectedFiles = allFiles.length;
-  graphState.cappedFiles = keptFiles.length;
-  graphState.hovered = null;
-  graphState.selected = null;
-  graphState.dragging = null;
-  graphState.alpha = 1.0;
-
-  // Run 180 physics warmup ticks synchronously so clusters start clean & untangled
-  for (let t = 0; t < 180; t++) {
-    stepGraphPhysics();
-  }
-  graphState.alpha = 0.06;
-  fitGraphToView(60);
+  return root;
 }
 
-function fitGraphToView(pad = 60) {
-  const nodes = graphState.nodes;
-  if (!nodes.length) {
-    graphState.panX = 0;
-    graphState.panY = 0;
-    graphState.zoom = 1;
-    return;
+function getCurrentFolderNode() {
+  let cur = hmState.tree;
+  if (!cur) return null;
+  for (let i = 0; i < hmState.path.length; i++) {
+    const next = cur.children && cur.children.get(hmState.path[i]);
+    if (!next || next.kind !== 'folder') {
+      hmState.path = hmState.path.slice(0, i);
+      break;
+    }
+    cur = next;
   }
-  const canvas = document.getElementById('graphCanvas');
-  const rect = canvas ? canvas.getBoundingClientRect() : null;
-  const w = (rect && rect.width) ? rect.width : (graphState.width || 960);
-  const h = (rect && rect.height) ? rect.height : (graphState.height || 600);
-
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    const margin = n.radius + (n.kind === 'rule' ? 42 : 16);
-    if (n.x - margin < minX) minX = n.x - margin;
-    if (n.x + margin > maxX) maxX = n.x + margin;
-    if (n.y - margin < minY) minY = n.y - margin;
-    if (n.y + margin > maxY) maxY = n.y + margin;
-  }
-  const spanX = Math.max(120, maxX - minX);
-  const spanY = Math.max(120, maxY - minY);
-  const availW = Math.max(200, w - pad * 2);
-  const availH = Math.max(200, h - pad * 2);
-  const zoom = Math.max(0.22, Math.min(1.5, Math.min(availW / spanX, availH / spanY)));
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-
-  graphState.zoom = zoom;
-  graphState.panX = -cx * zoom;
-  graphState.panY = -cy * zoom;
+  return cur;
 }
 
-function stepGraphPhysics() {
-  const nodes = graphState.nodes;
-  const edges = graphState.edges;
-  const n = nodes.length;
-  if (!n) return;
+// Bruls-Huizing-van Wijk Squarified Treemap layout
+function squarifyLayout(items, x, y, w, h) {
+  const results = [];
+  if (!items.length || w <= 0 || h <= 0) return results;
 
-  const alpha = graphState.alpha;
-  const gravity = 0.014;
+  const totalWeight = items.reduce((s, it) => s + it.weight, 0);
+  if (totalWeight <= 0) return results;
 
-  for (let i = 0; i < n; i++) {
-    const a = nodes[i];
-    for (let j = i + 1; j < n; j++) {
-      const b = nodes[j];
-      let dx = b.x - a.x;
-      let dy = b.y - a.y;
-      let distSq = dx * dx + dy * dy;
-      if (distSq < 1) { dx = 0.5; dy = 0.5; distSq = 0.5; }
-      const bothHubs = a.kind === 'rule' && b.kind === 'rule';
-      const eitherHub = a.kind === 'rule' || b.kind === 'rule';
-      const cutoff = bothHubs ? 900000 : 360000;
-      if (distSq > cutoff) continue;
+  const scale = (w * h) / totalWeight;
+  const scaled = items.map(it => ({ item: it, area: it.weight * scale }));
 
-      const repel = bothHubs ? 4800 : (eitherHub ? 2600 : 1600);
-      const minDist = bothHubs ? 140 : (a.radius + b.radius) * 2.4;
-      const dist = Math.sqrt(distSq);
-      let force = (repel / distSq) * alpha;
-      if (dist < minDist) force += (minDist - dist) * 0.25;
-      const fx = (dx / dist) * force;
-      const fy = (dy / dist) * force;
-      if (a !== graphState.dragging) { a.vx -= fx; a.vy -= fy; }
-      if (b !== graphState.dragging) { b.vx += fx; b.vy += fy; }
+  const worstRatio = (row, side) => {
+    if (!row.length || side <= 0) return Infinity;
+    let sum = 0, minA = Infinity, maxA = 0;
+    for (let i = 0; i < row.length; i++) {
+      const a = row[i].area;
+      sum += a;
+      if (a < minA) minA = a;
+      if (a > maxA) maxA = a;
     }
-  }
-
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i];
-    const a = e.source;
-    const b = e.target;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-    const rest = e.kind === 'dup' ? 145 : 130;
-    const k = e.kind === 'dup' ? 0.028 : 0.042;
-    const f = (dist - rest) * k * alpha;
-    const fx = (dx / dist) * f;
-    const fy = (dy / dist) * f;
-    if (a !== graphState.dragging) { a.vx += fx; a.vy += fy; }
-    if (b !== graphState.dragging) { b.vx -= fx; b.vy -= fy; }
-  }
-
-  for (let i = 0; i < n; i++) {
-    const node = nodes[i];
-    if (node === graphState.dragging) {
-      node.vx = 0;
-      node.vy = 0;
-      continue;
-    }
-    node.vx += -node.x * gravity * alpha;
-    node.vy += -node.y * gravity * alpha;
-    node.vx *= 0.80;
-    node.vy *= 0.80;
-    const maxV = 20;
-    if (node.vx > maxV) node.vx = maxV;
-    else if (node.vx < -maxV) node.vx = -maxV;
-    if (node.vy > maxV) node.vy = maxV;
-    else if (node.vy < -maxV) node.vy = -maxV;
-    node.x += node.vx;
-    node.y += node.vy;
-  }
-
-  graphState.alpha *= 0.978;
-}
-
-function boxesOverlap(a, b) {
-  return !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
-}
-
-function drawGraph() {
-  const canvas = document.getElementById('graphCanvas');
-  if (!canvas) return;
-  const rect = canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-
-  const dpr = window.devicePixelRatio || 1;
-  const targetW = Math.round(rect.width * dpr);
-  const targetH = Math.round(rect.height * dpr);
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
-  graphState.width = rect.width;
-  graphState.height = rect.height;
-
-  const ctx = canvas.getContext('2d');
-  const pal = getGraphPalette();
-
-  ctx.save();
-  ctx.scale(dpr, dpr);
-  ctx.fillStyle = pal.bg;
-  ctx.fillRect(0, 0, rect.width, rect.height);
-
-  // World-space transform for edges & nodes
-  ctx.save();
-  ctx.translate(rect.width / 2 + graphState.panX, rect.height / 2 + graphState.panY);
-  ctx.scale(graphState.zoom, graphState.zoom);
-
-  const focus = graphState.hovered || graphState.selected;
-  const nodes = graphState.nodes;
-  const edges = graphState.edges;
-
-  // 1. Draw edges (category-tinted at 0.22 idle, 0.85 on hover)
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i];
-    const isConnected = focus && (e.source === focus || e.target === focus);
-    const catHex = pal.cat[e.category] || pal.cat.smell;
-    const edgeAlpha = focus ? (isConnected ? 0.85 : 0.06) : (e.kind === 'dup' ? 0.30 : 0.22);
-
-    ctx.save();
-    ctx.beginPath();
-    if (e.kind === 'dup') ctx.setLineDash([4 / graphState.zoom, 4 / graphState.zoom]);
-    ctx.strokeStyle = hexToRgba(catHex, edgeAlpha);
-    ctx.lineWidth = (isConnected ? 1.7 : 1.0) / Math.max(0.5, graphState.zoom);
-    ctx.moveTo(e.source.x, e.source.y);
-    ctx.lineTo(e.target.x, e.target.y);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // 2. Draw File Nodes first, then Hub Nodes on top
-  for (let pass = 0; pass < 2; pass++) {
-    const wantHub = pass === 1;
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      if ((n.kind === 'rule') !== wantHub) continue;
-      const isFocus = focus === n;
-      const isNeighbor = focus && focus.neighbors.has(n.id);
-      const dimmed = focus && !isFocus && !isNeighbor;
-      const catColor = pal.cat[n.category] || pal.cat.smell;
-
-      ctx.save();
-      if (dimmed) ctx.globalAlpha = 0.14;
-
-      if (wantHub) {
-        // Subtle outer halo + solid category-colored hub
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.radius + 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = hexToRgba(catColor, isFocus ? 0.24 : 0.13);
-        ctx.fill();
-        ctx.lineWidth = (isFocus ? 1.8 : 1.1) / Math.max(0.6, graphState.zoom);
-        ctx.strokeStyle = hexToRgba(catColor, isFocus ? 0.9 : 0.45);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
-        ctx.fillStyle = catColor;
-        ctx.fill();
-        if (isFocus) {
-          ctx.lineWidth = 2 / Math.max(0.6, graphState.zoom);
-          ctx.strokeStyle = pal.text;
-          ctx.stroke();
-        }
-      } else {
-        // Neutral file node with crisp 1.5px category stroke
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
-        ctx.fillStyle = pal.fileFill;
-        ctx.fill();
-        ctx.lineWidth = (isFocus ? 2.2 : 1.5) / Math.max(0.65, graphState.zoom);
-        ctx.strokeStyle = isFocus ? pal.text : catColor;
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-  ctx.restore();
-
-  // 3. Draw crisp screen-space labels with strict 2D bounding-box collision detection
-  const toScreen = (wx, wy) => ({
-    x: rect.width / 2 + graphState.panX + wx * graphState.zoom,
-    y: rect.height / 2 + graphState.panY + wy * graphState.zoom
-  });
-
-  const hubsSorted = nodes.filter(n => n.kind === 'rule').sort((a, b) => b.count - a.count);
-  const filesSorted = nodes.filter(n => n.kind === 'file').sort((a, b) => b.count - a.count);
-
-  const candidates = [];
-  const seenIds = new Set();
-  const pushCand = (n, priority) => {
-    if (!n || seenIds.has(n.id)) return;
-    seenIds.add(n.id);
-    candidates.push({ n, priority });
+    if (sum <= 0 || minA <= 0) return Infinity;
+    const s2 = side * side;
+    return Math.max((s2 * maxA) / (sum * sum), (sum * sum) / (s2 * minA));
   };
 
-  if (focus) pushCand(focus, 0);
-  for (let i = 0; i < hubsSorted.length; i++) pushCand(hubsSorted[i], 1);
-  if (focus) {
-    for (let i = 0; i < filesSorted.length; i++) {
-      if (focus.neighbors.has(filesSorted[i].id)) pushCand(filesSorted[i], 2);
-    }
-  } else {
-    for (let i = 0; i < filesSorted.length; i++) pushCand(filesSorted[i], 3);
-  }
+  let rx = x, ry = y, rw = w, rh = h;
+  let idx = 0;
 
-  const placedBoxes = [];
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
+  while (idx < scaled.length) {
+    const horizontal = rw >= rh;
+    const side = horizontal ? rh : rw;
+    const row = [scaled[idx++]];
 
-  for (let i = 0; i < candidates.length; i++) {
-    const { n, priority } = candidates[i];
-    const isFocus = focus === n;
-    const isNeighbor = focus && focus.neighbors.has(n.id);
-    const isHub = n.kind === 'rule';
-
-    // Keep idle file labels clean unless zoomed in or modest node count
-    if (!isHub && !isFocus && !isNeighbor && graphState.zoom < 0.72 && nodes.length > 55) continue;
-
-    const pt = toScreen(n.x, n.y);
-    if (pt.x < -80 || pt.x > rect.width + 80 || pt.y < -40 || pt.y > rect.height + 40) continue;
-
-    const fontSize = isHub ? 11.5 : 10.5;
-    ctx.font = `${isHub || isFocus ? '600' : '500'} ${fontSize}px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif`;
-    const rawLabel = n.label;
-    const labelText = rawLabel.length > 26 ? rawLabel.slice(0, 24) + '...' : rawLabel;
-    const tw = ctx.measureText(labelText).width;
-    const yOff = pt.y + n.radius * graphState.zoom + (isHub ? 7 : 5);
-    const box = [pt.x - tw / 2 - 5, yOff - 2, pt.x + tw / 2 + 5, yOff + fontSize + 3];
-
-    let collides = false;
-    for (let b = 0; b < placedBoxes.length; b++) {
-      if (boxesOverlap(box, placedBoxes[b])) {
-        collides = true;
+    while (idx < scaled.length) {
+      const cand = row.concat(scaled[idx]);
+      if (worstRatio(cand, side) <= worstRatio(row, side)) {
+        row.push(scaled[idx++]);
+      } else {
         break;
       }
     }
-    if (collides && !isFocus) continue;
-    placedBoxes.push(box);
 
-    ctx.save();
-    if (focus && !isFocus && !isNeighbor) ctx.globalAlpha = 0.16;
-    ctx.lineWidth = 3.2;
-    ctx.strokeStyle = pal.bg;
-    ctx.lineJoin = 'round';
-    ctx.strokeText(labelText, pt.x, yOff);
-    ctx.fillStyle = (isFocus || isHub) ? pal.text : pal.muted;
-    ctx.fillText(labelText, pt.x, yOff);
-    ctx.restore();
+    const rowArea = row.reduce((s, r) => s + r.area, 0);
+    const thickness = side > 0 ? rowArea / side : 0;
+    let offset = 0;
+
+    for (let i = 0; i < row.length; i++) {
+      const len = thickness > 0 ? row[i].area / thickness : 0;
+      if (horizontal) {
+        results.push({ item: row[i].item, x: rx, y: ry + offset, w: thickness, h: len });
+      } else {
+        results.push({ item: row[i].item, x: rx + offset, y: ry, w: len, h: thickness });
+      }
+      offset += len;
+    }
+
+    if (horizontal) { rx += thickness; rw = Math.max(0, rw - thickness); }
+    else { ry += thickness; rh = Math.max(0, rh - thickness); }
   }
 
-  ctx.restore();
+  return results;
 }
 
-function updateGraphTooltip(node, clientX, clientY) {
-  const tt = document.getElementById('graphTooltip');
-  const stage = document.getElementById('graphStage');
+function renderTreemap() {
+  const stage = document.getElementById('hmCanvasArea');
+  const crumbBar = document.getElementById('hmBreadcrumbBar');
+  if (!stage || !crumbBar) return;
+
+  crumbBar.classList.remove('hidden');
+  const folder = getCurrentFolderNode();
+  if (!folder) return;
+
+  // Render Breadcrumb trail
+  let crumbsHtml = `<button class="hm-crumb${hmState.path.length === 0 ? ' current' : ''}" data-depth="0">All</button>`;
+  for (let i = 0; i < hmState.path.length; i++) {
+    const isLast = i === hmState.path.length - 1;
+    crumbsHtml += `<span class="hm-crumb-sep">/</span><button class="hm-crumb mono${isLast ? ' current' : ''}" data-depth="${i + 1}">${esc(hmState.path[i])}</button>`;
+  }
+  crumbBar.innerHTML = `
+    <div class="hm-crumbs">${crumbsHtml}</div>
+    <div class="hm-crumb-meta num">${fmtNum(folder.fileCount)} files &middot; ${fmtNum(folder.findings.length)} issues &middot; ${fmtEffort(folder.effortMins)} fix effort</div>
+  `;
+
+  let children = Array.from(folder.children.values());
+  const useIssues = hmState.sizeBy === 'issues' && folder.findings.length > 0;
+  if (useIssues) {
+    children = children.filter(c => c.findings.length > 0);
+  }
+
+  if (!children.length) {
+    stage.innerHTML = `
+      <div class="hm-empty">
+        <span>No findings in this scope.</span>
+        ${hmState.scope !== 'all' ? '<button class="btn" id="hmShowAllBtn">Show All Issues</button>' : ''}
+      </div>`;
+    return;
+  }
+
+  const weighted = children.map(c => ({
+    node: c,
+    weight: useIssues ? Math.max(1, c.findings.length) : Math.max(1, c.lines)
+  }));
+  weighted.sort((a, b) => b.weight - a.weight);
+
+  // Cap flat directories to 120 tiles + 1 grouped remainder tile for instant render
+  const MAX_TILES = 120;
+  let displayItems = weighted;
+  if (weighted.length > MAX_TILES) {
+    const head = weighted.slice(0, MAX_TILES - 1);
+    const tail = weighted.slice(MAX_TILES - 1);
+    const agg = {
+      kind: 'group',
+      name: `${tail.length} other items`,
+      path: folder.path ? folder.path + '/...' : 'Other items',
+      fileCount: 0,
+      lines: 0,
+      findings: [],
+      dups: [],
+      sevCounts: { critical: 0, high: 0, medium: 0, low: 0 },
+      worstRank: 0,
+      worstSev: 'clean',
+      effortMins: 0
+    };
+    let wSum = 0;
+    for (let i = 0; i < tail.length; i++) {
+      const n = tail[i].node;
+      wSum += tail[i].weight;
+      agg.fileCount += n.fileCount;
+      agg.lines += n.lines;
+      agg.effortMins += n.effortMins;
+      agg.sevCounts.critical += n.sevCounts.critical;
+      agg.sevCounts.high += n.sevCounts.high;
+      agg.sevCounts.medium += n.sevCounts.medium;
+      agg.sevCounts.low += n.sevCounts.low;
+      if (n.worstRank > agg.worstRank) { agg.worstRank = n.worstRank; agg.worstSev = n.worstSev; }
+      for (let k = 0; k < n.findings.length; k++) agg.findings.push(n.findings[k]);
+      for (let k = 0; k < n.dups.length; k++) agg.dups.push(n.dups[k]);
+    }
+    head.push({ node: agg, weight: wSum });
+    displayItems = head;
+  }
+
+  stage.innerHTML = `<div class="tm-wrap"><div id="tmCanvas" class="tm-canvas"></div></div>`;
+  const canvasEl = document.getElementById('tmCanvas');
+  const rect = canvasEl.getBoundingClientRect();
+  const W = rect.width || 1100;
+  const H = rect.height || 544;
+
+  const rects = squarifyLayout(displayItems, 0, 0, W, H);
+  hmState.tileMap.clear();
+
+  const gap = 2;
+  let html = '';
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    const n = r.item.node;
+    const tw = Math.max(1, r.w - gap);
+    const th = Math.max(1, r.h - gap);
+    const tid = 't' + i;
+    hmState.tileMap.set(tid, n);
+
+    const showLabel = tw >= 72 && th >= 36;
+    const showSub = tw >= 96 && th >= 54;
+    const nameText = n.kind === 'folder' ? n.name + '/' : n.name;
+    const countText = n.findings.length > 0
+      ? (tw >= 130 ? `${fmtNum(n.findings.length)} issues` : fmtNum(n.findings.length))
+      : '0';
+    const subText = n.kind === 'folder'
+      ? `${fmtNum(n.fileCount)} files · ${fmtEffort(n.effortMins)}`
+      : `${fmtNum(n.lines)} lines${n.effortMins ? ' · ' + fmtEffort(n.effortMins) : ''}`;
+
+    html += `<div class="tm-tile sev-${esc(n.worstSev)}" data-tid="${tid}" style="left:${r.x.toFixed(1)}px;top:${r.y.toFixed(1)}px;width:${tw.toFixed(1)}px;height:${th.toFixed(1)}px">${
+      showLabel
+        ? `<div class="tm-head"><span class="tm-name ${n.kind === 'file' ? 'mono' : ''}">${esc(nameText)}</span><span class="tm-count num">${esc(countText)}</span></div>${
+            showSub ? `<div class="tm-sub num">${esc(subText)}</div>` : ''
+          }`
+        : ''
+    }</div>`;
+  }
+  canvasEl.innerHTML = html;
+}
+
+function getPackageKey(filePath) {
+  const parts = String(filePath).replace(/\\/g, '/').replace(/^\.\//, '').split('/').filter(Boolean);
+  if (parts.length >= 3) return parts[0] + '/' + parts[1];
+  if (parts.length === 2) return parts[0];
+  return parts[0] || filePath;
+}
+
+function renderSankeyFlow() {
+  const stage = document.getElementById('hmCanvasArea');
+  const crumbBar = document.getElementById('hmBreadcrumbBar');
+  if (!stage || !crumbBar) return;
+
+  crumbBar.classList.add('hidden');
+  const findings = getScopedFindings(hmState.scope);
+  if (!findings.length) {
+    stage.innerHTML = `
+      <div class="hm-empty">
+        <span>No findings match this scope.</span>
+        ${hmState.scope !== 'all' ? '<button class="btn" id="hmShowAllBtn">Show All Issues</button>' : ''}
+      </div>`;
+    return;
+  }
+
+  // Group Top 10 Rules
+  const ruleMap = new Map();
+  for (let i = 0; i < findings.length; i++) {
+    const f = findings[i];
+    let r = ruleMap.get(f.rule_id);
+    if (!r) {
+      r = { rule_id: f.rule_id, title: f.title, category: f.category, findings: [] };
+      ruleMap.set(f.rule_id, r);
+    }
+    r.findings.push(f);
+  }
+  const topRules = Array.from(ruleMap.values())
+    .sort((a, b) => b.findings.length - a.findings.length)
+    .slice(0, 10);
+  const topRuleSet = new Set(topRules.map(r => r.rule_id));
+
+  // Build Categories & Top 12 Packages from Top 10 Rules so ribbons balance cleanly
+  const catMap = new Map();
+  const pkgMap = new Map();
+  const catRuleCount = new Map();
+  const rulePkgCount = new Map();
+
+  for (let i = 0; i < findings.length; i++) {
+    const f = findings[i];
+    if (!topRuleSet.has(f.rule_id)) continue;
+
+    let c = catMap.get(f.category);
+    if (!c) { c = { id: f.category, label: CAT_LABELS[f.category] || f.category, findings: [] }; catMap.set(f.category, c); }
+    c.findings.push(f);
+
+    const crKey = f.category + '|' + f.rule_id;
+    catRuleCount.set(crKey, (catRuleCount.get(crKey) || 0) + 1);
+
+    const pkg = getPackageKey(f.file);
+    let p = pkgMap.get(pkg);
+    if (!p) { p = { id: pkg, label: pkg, findings: [] }; pkgMap.set(pkg, p); }
+    p.findings.push(f);
+  }
+
+  const cats = Array.from(catMap.values()).sort((a, b) => b.findings.length - a.findings.length);
+  const topPkgs = Array.from(pkgMap.values())
+    .sort((a, b) => b.findings.length - a.findings.length)
+    .slice(0, 12);
+  const topPkgSet = new Set(topPkgs.map(p => p.id));
+
+  for (let i = 0; i < findings.length; i++) {
+    const f = findings[i];
+    if (!topRuleSet.has(f.rule_id)) continue;
+    const pkg = getPackageKey(f.file);
+    if (!topPkgSet.has(pkg)) continue;
+    const rpKey = f.rule_id + '|' + pkg;
+    rulePkgCount.set(rpKey, (rulePkgCount.get(rpKey) || 0) + 1);
+  }
+
+  const stageRect = stage.getBoundingClientRect();
+  const W = Math.max(760, Math.round(stageRect.width || 1100));
+  const H = 560;
+  const topPad = 36;
+  const botPad = 20;
+  const availH = H - topPad - botPad;
+  const barW = 12;
+
+  const col1X = 148;
+  const col2X = Math.round(W * 0.45);
+  const col3X = W - 240;
+
+  const layoutCol = (list, gap) => {
+    const totalVal = list.reduce((s, x) => s + x.findings.length, 0) || 1;
+    const totalGap = gap * Math.max(0, list.length - 1);
+    const usableH = Math.max(60, availH - totalGap);
+    let y = topPad;
+    return list.map(item => {
+      const h = Math.max(8, (item.findings.length / totalVal) * usableH);
+      const out = { item, y, h, outOff: 0, inOff: 0 };
+      y += h + gap;
+      return out;
+    });
+  };
+
+  const c1 = layoutCol(cats, 12);
+  const c2 = layoutCol(topRules, 10);
+  const c3 = layoutCol(topPkgs, 8);
+
+  const c1Map = new Map(c1.map(n => [n.item.id, n]));
+  const c2Map = new Map(c2.map(n => [n.item.rule_id, n]));
+  const c3Map = new Map(c3.map(n => [n.item.id, n]));
+
+  hmState.flowNodes.clear();
+
+  const ribbonPath = (x1, y1, h1, x2, y2, h2) => {
+    const mx = (x1 + x2) / 2;
+    return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2} L${x2},${y2 + h2} C${mx},${y2 + h2} ${mx},${y1 + h1} ${x1},${y1 + h1} Z`;
+  };
+
+  let ribbonsSvg = '';
+
+  // Ribbons: Col 1 (Category) -> Col 2 (Rule)
+  for (let i = 0; i < c1.length; i++) {
+    const src = c1[i];
+    const srcTotal = src.item.findings.length || 1;
+    const color = getFlowCatColor(src.item.id);
+    for (let j = 0; j < c2.length; j++) {
+      const dst = c2[j];
+      const cnt = catRuleCount.get(src.item.id + '|' + dst.item.rule_id) || 0;
+      if (!cnt) continue;
+      const dstTotal = dst.item.findings.length || 1;
+      const h1 = (cnt / srcTotal) * src.h;
+      const h2 = (cnt / dstTotal) * dst.h;
+      const d = ribbonPath(col1X + barW, src.y + src.outOff, h1, col2X, dst.y + dst.inOff, h2);
+      src.outOff += h1;
+      dst.inOff += h2;
+      const srcId = 'cat:' + src.item.id;
+      const dstId = 'rule:' + dst.item.rule_id;
+      ribbonsSvg += `<path class="flow-ribbon" d="${d}" fill="${color}" fill-opacity="0.24" data-src="${esc(srcId)}" data-dst="${esc(dstId)}" data-label="${esc(src.item.label)} → ${esc(shortRuleTitle(dst.item.title, dst.item.rule_id))}" data-count="${cnt}" />`;
+    }
+  }
+
+  // Ribbons: Col 2 (Rule) -> Col 3 (Package)
+  for (let i = 0; i < c2.length; i++) {
+    const src = c2[i];
+    const color = getFlowCatColor(src.item.category);
+    // Normalize outgoing ribbon heights against sum of outgoing links to Top 12 packages
+    let outSum = 0;
+    for (let j = 0; j < c3.length; j++) {
+      outSum += rulePkgCount.get(src.item.rule_id + '|' + c3[j].item.id) || 0;
+    }
+    if (!outSum) continue;
+    const scaleOut = Math.min(1, outSum / (src.item.findings.length || 1));
+    for (let j = 0; j < c3.length; j++) {
+      const dst = c3[j];
+      const cnt = rulePkgCount.get(src.item.rule_id + '|' + dst.item.id) || 0;
+      if (!cnt) continue;
+      const dstTotal = dst.item.findings.length || 1;
+      const h1 = (cnt / outSum) * src.h * scaleOut;
+      const h2 = (cnt / dstTotal) * dst.h;
+      const d = ribbonPath(col2X + barW, src.y + src.outOff, h1, col3X, dst.y + dst.inOff, h2);
+      src.outOff += h1;
+      dst.inOff += h2;
+      const srcId = 'rule:' + src.item.rule_id;
+      const dstId = 'pkg:' + dst.item.id;
+      ribbonsSvg += `<path class="flow-ribbon" d="${d}" fill="${color}" fill-opacity="0.22" data-src="${esc(srcId)}" data-dst="${esc(dstId)}" data-label="${esc(shortRuleTitle(src.item.title, src.item.rule_id))} → ${esc(dst.item.label)}" data-count="${cnt}" />`;
+    }
+  }
+
+  let barsSvg = '';
+  const trunc = (s, n) => s.length > n ? s.slice(0, n - 2) + '..' : s;
+
+  // Col 1 bars & left labels
+  for (let i = 0; i < c1.length; i++) {
+    const n = c1[i];
+    const nid = 'cat:' + n.item.id;
+    const color = getFlowCatColor(n.item.id);
+    hmState.flowNodes.set(nid, {
+      kind: 'Category',
+      title: n.item.label,
+      subtitle: `${fmtNum(n.item.findings.length)} findings`,
+      filterType: 'cat',
+      filterVal: n.item.id,
+      findings: n.item.findings,
+      dups: []
+    });
+    const cy = n.y + n.h / 2;
+    barsSvg += `
+      <rect class="flow-bar" data-nid="${esc(nid)}" x="${col1X}" y="${n.y}" width="${barW}" height="${n.h}" rx="2.5" fill="${color}" />
+      <text class="flow-label" data-nid="${esc(nid)}" x="${col1X - 10}" y="${cy}" text-anchor="end" dominant-baseline="central">${esc(n.item.label)} <tspan class="flow-label-count">(${fmtNum(n.item.findings.length)})</tspan></text>`;
+  }
+
+  // Col 2 bars & right labels
+  for (let i = 0; i < c2.length; i++) {
+    const n = c2[i];
+    const nid = 'rule:' + n.item.rule_id;
+    const color = getFlowCatColor(n.item.category);
+    const shortT = shortRuleTitle(n.item.title, n.item.rule_id);
+    hmState.flowNodes.set(nid, {
+      kind: `Rule · ${n.item.rule_id}`,
+      title: n.item.title || n.item.rule_id,
+      subtitle: `${fmtNum(n.item.findings.length)} findings`,
+      filterType: 'query',
+      filterVal: n.item.rule_id,
+      findings: n.item.findings,
+      dups: []
+    });
+    const cy = n.y + n.h / 2;
+    barsSvg += `
+      <rect class="flow-bar" data-nid="${esc(nid)}" x="${col2X}" y="${n.y}" width="${barW}" height="${n.h}" rx="2.5" fill="${color}" />
+      <text class="flow-label" data-nid="${esc(nid)}" x="${col2X + barW + 8}" y="${cy}" text-anchor="start" dominant-baseline="central">${esc(trunc(shortT, 22))} <tspan class="flow-label-count">(${fmtNum(n.item.findings.length)})</tspan></text>`;
+  }
+
+  // Col 3 bars & right labels
+  for (let i = 0; i < c3.length; i++) {
+    const n = c3[i];
+    const nid = 'pkg:' + n.item.id;
+    const fill = theme === 'dark' ? '#94a3b8' : '#475569';
+    hmState.flowNodes.set(nid, {
+      kind: 'Package / Path',
+      title: n.item.label,
+      subtitle: `${fmtNum(n.item.findings.length)} findings`,
+      filterType: 'query',
+      filterVal: n.item.id,
+      findings: n.item.findings,
+      dups: []
+    });
+    const cy = n.y + n.h / 2;
+    barsSvg += `
+      <rect class="flow-bar" data-nid="${esc(nid)}" x="${col3X}" y="${n.y}" width="${barW}" height="${n.h}" rx="2.5" fill="${fill}" />
+      <text class="flow-label mono" data-nid="${esc(nid)}" x="${col3X + barW + 8}" y="${cy}" text-anchor="start" dominant-baseline="central">${esc(trunc(n.item.label, 24))} <tspan class="flow-label-count">(${fmtNum(n.item.findings.length)})</tspan></text>`;
+  }
+
+  stage.innerHTML = `
+    <svg id="flowSvg" class="flow-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      <text class="flow-col-title" x="${col1X + barW}" y="18" text-anchor="end">Category</text>
+      <text class="flow-col-title" x="${col2X}" y="18" text-anchor="start">Top Rules</text>
+      <text class="flow-col-title" x="${col3X}" y="18" text-anchor="start">Top Packages / Files</text>
+      <g id="flowRibbons">${ribbonsSvg}</g>
+      <g id="flowBars">${barsSvg}</g>
+    </svg>`;
+}
+
+function showHmTooltip(html, clientX, clientY) {
+  const tt = document.getElementById('hmTooltip');
+  const stage = document.getElementById('hmStage');
   if (!tt || !stage) return;
-  if (!node || graphState.dragging || graphState.panning) {
+  if (!html) {
     tt.classList.add('hidden');
     return;
   }
-  const rect = stage.getBoundingClientRect();
-  const catLabel = node.category.replace('_', ' ');
-  if (node.kind === 'rule') {
-    tt.innerHTML = `
-      <div class="graph-tt-title">${esc(node.fullLabel)}</div>
-      <div class="graph-tt-meta">
-        <span class="graph-leg-dot cat-${esc(node.category)}"></span>
-        <span class="mono">${esc(node.ruleId)}</span>
-        <span>&middot;</span>
-        <span>${esc(catLabel)}</span>
-        <span>&middot;</span>
-        <span class="num">${fmtNum(node.count)} issues in ${fmtNum(node.fileCount || node.neighbors.size)} files</span>
-      </div>`;
-  } else {
-    const dupNote = node.dups.length ? ` &middot; ${node.dups.length} dup` : '';
-    tt.innerHTML = `
-      <div class="graph-tt-title mono">${esc(node.fullLabel)}</div>
-      <div class="graph-tt-meta">
-        <span class="graph-leg-dot cat-${esc(node.category)}"></span>
-        <span>${esc(node.severity.toUpperCase())}</span>
-        <span>&middot;</span>
-        <span class="num">${fmtNum(node.findings.length)} issues${dupNote}</span>
-      </div>`;
-  }
+  tt.innerHTML = html;
   tt.classList.remove('hidden');
+  const rect = stage.getBoundingClientRect();
   let x = clientX - rect.left + 14;
   let y = clientY - rect.top + 14;
-  const tw = tt.offsetWidth || 220;
-  const th = tt.offsetHeight || 52;
+  const tw = tt.offsetWidth || 240;
+  const th = tt.offsetHeight || 60;
   if (x + tw > rect.width - 12) x = clientX - rect.left - tw - 12;
   if (y + th > rect.height - 12) y = clientY - rect.top - th - 12;
   tt.style.left = Math.max(8, x) + 'px';
   tt.style.top = Math.max(8, y) + 'px';
 }
 
-function startGraphLoop() {
-  if (graphState.rafId) return;
-  const tick = () => {
-    if (activeTab !== 'graph') {
-      graphState.rafId = null;
-      return;
-    }
-    if (graphState.alpha >= 0.008 || graphState.dragging) {
-      stepGraphPhysics();
-      drawGraph();
-      graphState.rafId = requestAnimationFrame(tick);
-    } else {
-      drawGraph();
-      graphState.rafId = null;
-    }
-  };
-  graphState.rafId = requestAnimationFrame(tick);
-}
-
-function stopGraphLoop() {
-  if (graphState.rafId) {
-    cancelAnimationFrame(graphState.rafId);
-    graphState.rafId = null;
-  }
-}
-
-function screenToWorld(clientX, clientY) {
-  const canvas = document.getElementById('graphCanvas');
-  const rect = canvas.getBoundingClientRect();
-  const sx = clientX - rect.left;
-  const sy = clientY - rect.top;
-  return {
-    x: (sx - rect.width / 2 - graphState.panX) / graphState.zoom,
-    y: (sy - rect.height / 2 - graphState.panY) / graphState.zoom
-  };
-}
-
-function hitTestNode(wx, wy) {
-  const pad = 7 / Math.max(0.4, graphState.zoom);
-  // Check hubs first so they are easy to click
-  for (let pass = 0; pass < 2; pass++) {
-    const wantHub = pass === 0;
-    for (let i = graphState.nodes.length - 1; i >= 0; i--) {
-      const n = graphState.nodes[i];
-      if ((n.kind === 'rule') !== wantHub) continue;
-      const dx = wx - n.x;
-      const dy = wy - n.y;
-      const r = n.radius + pad;
-      if (dx * dx + dy * dy <= r * r) return n;
-    }
-  }
-  return null;
-}
-
-function renderGraphInspector() {
-  const el = document.getElementById('graphInspector');
+function renderHmInspector() {
+  const el = document.getElementById('hmInspector');
   if (!el) return;
-  const n = graphState.selected;
-  if (!n) {
+  const info = hmState.inspector;
+  if (!info) {
     el.classList.add('hidden');
     el.innerHTML = '';
     return;
   }
   el.classList.remove('hidden');
 
-  let c = 0, h = 0, m = 0, l = 0;
-  for (let i = 0; i < n.findings.length; i++) {
-    const sev = n.findings[i].severity;
-    if (sev === 'critical') c++;
-    else if (sev === 'high') h++;
-    else if (sev === 'medium') m++;
+  const findings = info.findings || [];
+  const dups = info.dups || [];
+  let c = 0, h = 0, m = 0, l = 0, eff = 0;
+  for (let i = 0; i < findings.length; i++) {
+    const f = findings[i];
+    eff += (f.effort_mins || 10);
+    if (f.severity === 'critical') c++;
+    else if (f.severity === 'high') h++;
+    else if (f.severity === 'medium') m++;
     else l++;
   }
 
   let listHtml = '';
   const maxShow = 60;
-  for (let i = 0; i < Math.min(n.findings.length, maxShow); i++) {
-    const f = n.findings[i];
-    const primary = n.kind === 'file' ? f.rule_id : baseName(f.file);
-    const loc = n.kind === 'file' ? `L${f.line}` : `${f.file}:${f.line}`;
+  for (let i = 0; i < Math.min(findings.length, maxShow); i++) {
+    const f = findings[i];
+    const showFile = info.kind !== 'File';
+    const primary = showFile ? `${f.rule_id} · ${baseName(f.file)}` : f.rule_id;
+    const loc = showFile ? `${f.file}:${f.line}` : `L${f.line}`;
     listHtml += `
       <div class="inspector-item">
         <div class="inspector-item-top">
@@ -2773,33 +2792,32 @@ function renderGraphInspector() {
         <div class="inspector-item-msg">${esc(f.message)}</div>
       </div>`;
   }
-  if (n.findings.length > maxShow) {
-    listHtml += `<div class="inspector-item" style="color:var(--muted);text-align:center">+ ${fmtNum(n.findings.length - maxShow)} more findings</div>`;
+  if (findings.length > maxShow) {
+    listHtml += `<div class="inspector-item" style="color:var(--muted);text-align:center">+ ${fmtNum(findings.length - maxShow)} more findings</div>`;
   }
-  for (let i = 0; i < Math.min(n.dups.length, 30); i++) {
-    const d = n.dups[i];
-    const other = d.file_a === n.fullLabel ? `${d.file_b}:${d.start_line_b}-${d.end_line_b}` : `${d.file_a}:${d.start_line_a}-${d.end_line_a}`;
+  for (let i = 0; i < Math.min(dups.length, 20); i++) {
+    const d = dups[i];
     listHtml += `
       <div class="inspector-item">
         <div class="inspector-item-top">
           <span class="inspector-item-id"><span class="sev-dot dot-dup"></span>Duplicated block</span>
           <span class="inspector-item-loc num">${d.lines} lines</span>
         </div>
-        <div class="inspector-item-msg mono">${esc(other)}</div>
+        <div class="inspector-item-msg mono">${esc(d.file_a)}:${d.start_line_a} &harr; ${esc(d.file_b)}:${d.start_line_b}</div>
       </div>`;
   }
+  if (!findings.length && !dups.length) {
+    listHtml = `<div class="inspector-item" style="color:var(--muted);text-align:center;padding:24px">No issues in this item.</div>`;
+  }
 
-  const filterLabel = n.findings.length ? 'Filter in Findings' : 'View in Duplicates';
-  const kindMeta = n.kind === 'rule'
-    ? `Rule Hub &middot; <span class="mono">${esc(n.ruleId)}</span>`
-    : 'File Node';
+  const canCopy = findings.length > 0 || dups.length > 0;
   el.innerHTML = `
     <div class="inspector-head">
       <div style="min-width:0">
-        <div class="inspector-kind"><span class="graph-leg-dot cat-${esc(n.category)}"></span><span>${kindMeta}</span></div>
-        <div class="inspector-title ${n.kind === 'file' ? 'mono' : ''}">${esc(n.fullLabel)}</div>
+        <div class="inspector-kind">${esc(info.kind)}</div>
+        <div class="inspector-title ${info.kind === 'File' || info.kind === 'Folder' || info.kind === 'Package / Path' ? 'mono' : ''}">${esc(info.title)}</div>
       </div>
-      <button class="btn ghost" id="closeInspector" aria-label="Close inspector">${ICONS.close}</button>
+      <button class="btn ghost" id="closeHmInspector" aria-label="Close inspector">${ICONS.close}</button>
     </div>
     <div class="inspector-meta">
       <div class="sev-inline num" style="margin-top:0">
@@ -2807,259 +2825,298 @@ function renderGraphInspector() {
         ${h ? `<span class="sev-stat"><span class="sev-dot dot-high"></span>H ${h}</span>` : ''}
         ${m ? `<span class="sev-stat"><span class="sev-dot dot-medium"></span>M ${m}</span>` : ''}
         ${l ? `<span class="sev-stat"><span class="sev-dot dot-low"></span>L ${l}</span>` : ''}
-        ${n.dups.length ? `<span class="sev-stat"><span class="sev-dot dot-dup"></span>${n.dups.length} dup</span>` : ''}
+        ${dups.length ? `<span class="sev-stat"><span class="sev-dot dot-dup"></span>${dups.length} dup</span>` : ''}
+        ${eff ? `<span class="sev-stat" style="color:var(--muted)">&middot; ~${fmtEffort(eff)}</span>` : ''}
       </div>
       <div class="inspector-actions">
-        <button class="btn" id="inspectorFilterBtn">${ICONS.filter}<span>${filterLabel}</span></button>
-        <button class="btn primary" id="inspectorCopyBtn">${ICONS.prompt}<span>Copy AI Fix Prompt</span></button>
+        <button class="btn" id="hmInspectorFilter" ${findings.length ? '' : 'disabled'}>${ICONS.filter}<span>Filter in Findings</span></button>
+        <button class="btn primary" id="hmInspectorCopy" ${canCopy ? '' : 'disabled'}>${ICONS.prompt}<span>Copy AI Fix Prompt</span></button>
       </div>
     </div>
     <div class="inspector-list">${listHtml}</div>
   `;
 }
 
-function updateGraphStats() {
-  const el = document.getElementById('graphStats');
-  if (!el) return;
-  const hubCount = graphState.nodes.filter(n => n.kind === 'rule').length;
-  const capNote = graphState.totalAffectedFiles > graphState.cappedFiles
-    ? ` (top ${fmtNum(graphState.cappedFiles)} of ${fmtNum(graphState.totalAffectedFiles)} files)`
-    : '';
-  el.textContent = `${fmtNum(graphState.cappedFiles)} files · ${fmtNum(hubCount)} hubs · ${fmtNum(graphState.edges.length)} edges${capNote}`;
+function renderHotspotView() {
+  if (!hmState.tree) hmState.tree = buildHotspotTree(hmState.scope);
 
-  const emptyEl = document.getElementById('graphEmpty');
-  if (emptyEl) emptyEl.classList.toggle('hidden', graphState.nodes.length > 0);
+  // Sync mode & Treemap-only controls
+  document.querySelectorAll('#hmModeSeg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === hmState.mode));
+  document.getElementById('hmSizeWrap').classList.toggle('hidden', hmState.mode !== 'treemap');
+  document.getElementById('hmInspectFolderBtn').classList.toggle('hidden', hmState.mode !== 'treemap');
+  document.getElementById('hmLegend').classList.toggle('hidden', hmState.mode !== 'treemap');
+
+  showHmTooltip(null);
+  if (hmState.mode === 'treemap') renderTreemap();
+  else renderSankeyFlow();
+  renderHmInspector();
 }
 
-function mountGraphPane() {
-  const pane = document.getElementById('pane-graph');
+function mountHotspotPane() {
+  const pane = document.getElementById('pane-hotspots');
   pane.innerHTML = `
-    <div class="graph-shell">
-      <div class="graph-toolbar">
-        <div class="graph-toolbar-left">
-          <select id="graphFilter" class="select-ctrl" aria-label="Graph filter">
-            <option value="crit_high" ${graphState.filter === 'crit_high' ? 'selected' : ''}>Critical &amp; High</option>
-            <option value="all" ${graphState.filter === 'all' ? 'selected' : ''}>All Issues</option>
-            <option value="sec_leaks" ${graphState.filter === 'sec_leaks' ? 'selected' : ''}>Secrets &amp; Leaks</option>
-            <option value="dups" ${graphState.filter === 'dups' ? 'selected' : ''}>Duplicates Only</option>
+    <div class="hm-shell">
+      <div class="hm-toolbar">
+        <div class="hm-toolbar-left">
+          <div id="hmModeSeg" class="seg-ctrl" role="group" aria-label="Visualization mode">
+            <button class="seg-btn active" data-mode="treemap">Treemap</button>
+            <button class="seg-btn" data-mode="flow">Flow</button>
+          </div>
+          <select id="hmScope" class="select-ctrl" aria-label="Severity scope">
+            <option value="all">All Issues</option>
+            <option value="crit_high">Critical &amp; High</option>
+            <option value="sec_leaks">Secrets &amp; Leaks</option>
           </select>
-          <span id="graphStats" class="graph-stats num"></span>
+          <div id="hmSizeWrap" class="seg-ctrl" role="group" aria-label="Tile size metric">
+            <button class="seg-btn active" data-size="issues">Size: Issues</button>
+            <button class="seg-btn" data-size="lines">Size: Lines</button>
+          </div>
         </div>
-        <div class="graph-toolbar-right">
-          <button class="btn" id="graphZoomIn" title="Zoom in">${ICONS.zoomIn}<span>Zoom In</span></button>
-          <button class="btn" id="graphZoomOut" title="Zoom out">${ICONS.zoomOut}<span>Zoom Out</span></button>
-          <button class="btn" id="graphReset" title="Fit graph to view">${ICONS.reset}<span>Reset View</span></button>
-          <button class="btn" id="graphRelayout" title="Re-run force layout">${ICONS.layout}<span>Re-layout</span></button>
+        <div class="hm-toolbar-right">
+          <button class="btn" id="hmInspectFolderBtn">${ICONS.filter}<span>Inspect Folder</span></button>
+          <span id="hmLegend" class="hm-legend">
+            <span class="hm-leg-item"><span class="hm-leg-swatch sw-clean"></span>Clean</span>
+            <span class="hm-leg-item"><span class="hm-leg-swatch sw-low"></span>Low</span>
+            <span class="hm-leg-item"><span class="hm-leg-swatch sw-medium"></span>Medium</span>
+            <span class="hm-leg-item"><span class="hm-leg-swatch sw-high"></span>High</span>
+            <span class="hm-leg-item"><span class="hm-leg-swatch sw-critical"></span>Critical</span>
+          </span>
         </div>
       </div>
-      <div class="graph-stage" id="graphStage">
-        <canvas id="graphCanvas" class="graph-canvas"></canvas>
-        <div id="graphEmpty" class="graph-empty hidden">
-          <span>No nodes match this graph filter.</span>
-          <button class="btn" id="graphShowAllBtn">Show All Issues</button>
-        </div>
-        <div class="graph-float-legend" aria-label="Graph legend">
-          <span class="graph-leg-item"><span class="graph-leg-dot cat-secret"></span>Secret</span>
-          <span class="graph-leg-item"><span class="graph-leg-dot cat-security"></span>Security</span>
-          <span class="graph-leg-item"><span class="graph-leg-dot cat-data_leak"></span>Data Leak</span>
-          <span class="graph-leg-item"><span class="graph-leg-dot cat-resource_leak"></span>Resource Leak</span>
-          <span class="graph-leg-item"><span class="graph-leg-dot cat-smell"></span>Smell</span>
-          <span class="graph-leg-item"><span class="graph-leg-dot cat-duplication"></span>Duplicate</span>
-          <span class="graph-leg-item"><span class="graph-leg-file"></span>File</span>
-        </div>
-        <div id="graphTooltip" class="graph-tooltip hidden"></div>
-        <aside id="graphInspector" class="graph-inspector hidden" aria-label="Node inspector"></aside>
+      <div id="hmBreadcrumbBar" class="hm-breadcrumb-bar"></div>
+      <div id="hmStage" class="hm-stage">
+        <div id="hmCanvasArea" style="width:100%;height:100%"></div>
+        <div id="hmTooltip" class="hm-tooltip hidden"></div>
+        <aside id="hmInspector" class="hm-inspector hidden" aria-label="Hotspot inspector"></aside>
       </div>
     </div>
   `;
 
-  const canvas = document.getElementById('graphCanvas');
+  document.getElementById('hmModeSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || btn.dataset.mode === hmState.mode) return;
+    hmState.mode = btn.dataset.mode;
+    hmState.inspector = null;
+    renderHotspotView();
+  });
 
-  document.getElementById('graphFilter').onchange = (e) => {
-    graphState.filter = e.target.value;
-    buildGraphData(graphState.filter);
-    updateGraphStats();
-    renderGraphInspector();
-    startGraphLoop();
-  };
+  document.getElementById('hmSizeWrap').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || btn.dataset.size === hmState.sizeBy) return;
+    hmState.sizeBy = btn.dataset.size;
+    document.querySelectorAll('#hmSizeWrap .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.size === hmState.sizeBy));
+    renderHotspotView();
+  });
 
-  document.getElementById('graphShowAllBtn').onclick = () => {
-    graphState.filter = 'all';
-    document.getElementById('graphFilter').value = 'all';
-    buildGraphData('all');
-    updateGraphStats();
-    renderGraphInspector();
-    startGraphLoop();
-  };
-
-  document.getElementById('graphZoomIn').onclick = () => {
-    graphState.zoom = Math.min(3.5, graphState.zoom * 1.25);
-    drawGraph();
-  };
-  document.getElementById('graphZoomOut').onclick = () => {
-    graphState.zoom = Math.max(0.2, graphState.zoom / 1.25);
-    drawGraph();
-  };
-  document.getElementById('graphReset').onclick = () => {
-    fitGraphToView(60);
-    drawGraph();
-  };
-  document.getElementById('graphRelayout').onclick = () => {
-    buildGraphData(graphState.filter);
-    updateGraphStats();
-    renderGraphInspector();
-    startGraphLoop();
+  document.getElementById('hmScope').onchange = (e) => {
+    hmState.scope = e.target.value;
+    hmState.path = [];
+    hmState.inspector = null;
+    hmState.tree = buildHotspotTree(hmState.scope);
+    renderHotspotView();
   };
 
-  document.getElementById('graphInspector').addEventListener('click', (e) => {
-    if (e.target.closest('#closeInspector')) {
-      graphState.selected = null;
-      renderGraphInspector();
-      drawGraph();
+  document.getElementById('hmInspectFolderBtn').onclick = () => {
+    const folder = getCurrentFolderNode();
+    if (!folder) return;
+    hmState.inspector = {
+      kind: 'Folder',
+      title: folder.path || report.root,
+      filterType: 'query',
+      filterVal: folder.path,
+      findings: folder.findings,
+      dups: folder.dups
+    };
+    renderHmInspector();
+  };
+
+  document.getElementById('hmBreadcrumbBar').addEventListener('click', (e) => {
+    const btn = e.target.closest('.hm-crumb');
+    if (!btn || btn.classList.contains('current')) return;
+    const depth = Number(btn.dataset.depth);
+    hmState.path = hmState.path.slice(0, depth);
+    hmState.inspector = null;
+    renderHotspotView();
+  });
+
+  const canvasArea = document.getElementById('hmCanvasArea');
+
+  // Delegated click for Treemap tiles, Sankey bars, and Empty-state reset
+  canvasArea.addEventListener('click', (e) => {
+    if (e.target.closest('#hmShowAllBtn')) {
+      hmState.scope = 'all';
+      document.getElementById('hmScope').value = 'all';
+      hmState.path = [];
+      hmState.tree = buildHotspotTree('all');
+      renderHotspotView();
       return;
     }
-    const n = graphState.selected;
-    if (!n) return;
-    if (e.target.closest('#inspectorCopyBtn')) {
-      copyText(buildAiPrompt(n.findings, n.dups), `Copied AI Fix Prompt for ${n.ruleId || n.label}`);
-      return;
-    }
-    if (e.target.closest('#inspectorFilterBtn')) {
-      if (n.findings.length > 0) {
-        query = n.kind === 'file' ? n.fullLabel : n.ruleId;
-        sevFilter = 'all';
-        catFilter = 'all';
-        hideFixed = false;
-        findingsVisible = FINDINGS_PAGE_SIZE;
-        document.getElementById('q').value = query;
-        document.getElementById('sev').value = 'all';
-        document.getElementById('cat').value = 'all';
-        document.getElementById('hideFixedCb').checked = false;
-        activeTab = 'findings';
-        renderAll();
+
+    const tile = e.target.closest('.tm-tile');
+    if (tile) {
+      const node = hmState.tileMap.get(tile.dataset.tid);
+      if (!node) return;
+      if (node.kind === 'folder') {
+        hmState.path.push(node.name);
+        hmState.inspector = null;
+        renderHotspotView();
       } else {
-        activeTab = 'duplicates';
-        renderAll();
+        hmState.inspector = {
+          kind: node.kind === 'file' ? 'File' : 'Grouped Items',
+          title: node.path || node.name,
+          filterType: 'query',
+          filterVal: node.kind === 'file' ? node.path : (hmState.path.join('/')),
+          findings: node.findings,
+          dups: node.dups
+        };
+        renderHmInspector();
+      }
+      return;
+    }
+
+    const flowTarget = e.target.closest('.flow-bar, .flow-label');
+    if (flowTarget && flowTarget.dataset.nid) {
+      const info = hmState.flowNodes.get(flowTarget.dataset.nid);
+      if (info) {
+        hmState.inspector = info;
+        renderHmInspector();
       }
     }
   });
 
-  canvas.addEventListener('pointerdown', (e) => {
-    const pt = screenToWorld(e.clientX, e.clientY);
-    const hit = hitTestNode(pt.x, pt.y);
-    graphState.dragMoved = false;
-    graphState.lastPtrX = e.clientX;
-    graphState.lastPtrY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
-    updateGraphTooltip(null);
-    if (hit) {
-      graphState.dragging = hit;
-      graphState.alpha = Math.max(graphState.alpha, 0.22);
-      canvas.classList.add('is-grabbing');
-      startGraphLoop();
-    } else {
-      graphState.panning = true;
-      canvas.classList.add('is-grabbing');
-    }
-  });
-
-  canvas.addEventListener('pointermove', (e) => {
-    const dx = e.clientX - graphState.lastPtrX;
-    const dy = e.clientY - graphState.lastPtrY;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) graphState.dragMoved = true;
-
-    if (graphState.dragging) {
-      const pt = screenToWorld(e.clientX, e.clientY);
-      graphState.dragging.x = pt.x;
-      graphState.dragging.y = pt.y;
-      graphState.alpha = Math.max(graphState.alpha, 0.16);
-      graphState.lastPtrX = e.clientX;
-      graphState.lastPtrY = e.clientY;
-      startGraphLoop();
-      return;
-    }
-    if (graphState.panning) {
-      graphState.panX += dx;
-      graphState.panY += dy;
-      graphState.lastPtrX = e.clientX;
-      graphState.lastPtrY = e.clientY;
-      drawGraph();
+  // Delegated hover for Treemap tooltips & Sankey path highlighting
+  canvasArea.addEventListener('mousemove', (e) => {
+    const tile = e.target.closest('.tm-tile');
+    if (tile) {
+      const n = hmState.tileMap.get(tile.dataset.tid);
+      if (!n) return;
+      const sc = n.sevCounts;
+      const sevParts = [];
+      if (sc.critical) sevParts.push(`<span class="sev-stat"><span class="sev-dot dot-critical"></span>C ${sc.critical}</span>`);
+      if (sc.high) sevParts.push(`<span class="sev-stat"><span class="sev-dot dot-high"></span>H ${sc.high}</span>`);
+      if (sc.medium) sevParts.push(`<span class="sev-stat"><span class="sev-dot dot-medium"></span>M ${sc.medium}</span>`);
+      if (sc.low) sevParts.push(`<span class="sev-stat"><span class="sev-dot dot-low"></span>L ${sc.low}</span>`);
+      if (!sevParts.length) sevParts.push('<span>Clean</span>');
+      const countMeta = n.kind === 'folder' || n.kind === 'group'
+        ? `${fmtNum(n.fileCount)} files &middot; ${fmtNum(n.lines)} lines`
+        : `${fmtNum(n.lines)} lines`;
+      const hint = n.kind === 'folder' ? 'Click to drill down' : 'Click to inspect';
+      showHmTooltip(`
+        <div class="hm-tt-title mono">${esc(n.path || n.name)}</div>
+        <div class="hm-tt-meta num">${sevParts.join('')}</div>
+        <div class="hm-tt-meta num" style="margin-top:3px"><span>${countMeta}</span>${n.effortMins ? `<span>&middot; ~${fmtEffort(n.effortMins)} fix</span>` : ''}<span>&middot; ${hint}</span></div>
+      `, e.clientX, e.clientY);
       return;
     }
 
-    const pt = screenToWorld(e.clientX, e.clientY);
-    const hit = hitTestNode(pt.x, pt.y);
-    if (hit !== graphState.hovered) {
-      graphState.hovered = hit;
-      canvas.classList.toggle('is-pointer', !!hit);
-      drawGraph();
+    const ribbon = e.target.closest('.flow-ribbon');
+    if (ribbon) {
+      const src = ribbon.dataset.src;
+      const dst = ribbon.dataset.dst;
+      canvasArea.querySelectorAll('.flow-ribbon').forEach(r => {
+        const match = r === ribbon;
+        r.classList.toggle('flow-hi', match);
+        r.classList.toggle('flow-dim', !match);
+      });
+      canvasArea.querySelectorAll('.flow-bar, .flow-label').forEach(el => {
+        const nid = el.dataset.nid;
+        el.classList.toggle('flow-dim', nid !== src && nid !== dst);
+      });
+      showHmTooltip(`
+        <div class="hm-tt-title">${esc(ribbon.dataset.label)}</div>
+        <div class="hm-tt-meta num">${fmtNum(ribbon.dataset.count)} findings</div>
+      `, e.clientX, e.clientY);
+      return;
     }
-    updateGraphTooltip(hit, e.clientX, e.clientY);
-  });
 
-  canvas.addEventListener('pointerleave', () => {
-    if (graphState.hovered) {
-      graphState.hovered = null;
-      canvas.classList.remove('is-pointer');
-      drawGraph();
-    }
-    updateGraphTooltip(null);
-  });
-
-  const endPointer = (e) => {
-    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-    const wasDragging = graphState.dragging;
-    const wasPanning = graphState.panning;
-    graphState.dragging = null;
-    graphState.panning = false;
-    canvas.classList.remove('is-grabbing');
-
-    if (!graphState.dragMoved) {
-      if (wasDragging) {
-        graphState.selected = wasDragging;
-        renderGraphInspector();
-        drawGraph();
-      } else if (wasPanning) {
-        if (graphState.selected) {
-          graphState.selected = null;
-          renderGraphInspector();
-          drawGraph();
-        }
+    const bar = e.target.closest('.flow-bar, .flow-label');
+    if (bar && bar.dataset.nid) {
+      const nid = bar.dataset.nid;
+      const connected = new Set([nid]);
+      canvasArea.querySelectorAll('.flow-ribbon').forEach(r => {
+        const match = r.dataset.src === nid || r.dataset.dst === nid;
+        if (match) { connected.add(r.dataset.src); connected.add(r.dataset.dst); }
+        r.classList.toggle('flow-hi', match);
+        r.classList.toggle('flow-dim', !match);
+      });
+      canvasArea.querySelectorAll('.flow-bar, .flow-label').forEach(el => {
+        el.classList.toggle('flow-dim', !connected.has(el.dataset.nid));
+      });
+      const info = hmState.flowNodes.get(nid);
+      if (info) {
+        showHmTooltip(`
+          <div class="hm-tt-title">${esc(info.title)}</div>
+          <div class="hm-tt-meta num"><span>${esc(info.kind)}</span><span>&middot;</span><span>${esc(info.subtitle)}</span><span>&middot; Click to inspect</span></div>
+        `, e.clientX, e.clientY);
       }
+      return;
     }
-  };
-  canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', endPointer);
 
-  canvas.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    const nextZoom = Math.max(0.2, Math.min(3.5, graphState.zoom * factor));
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left - rect.width / 2;
-    const my = e.clientY - rect.top - rect.height / 2;
-    const ratio = nextZoom / graphState.zoom;
-    graphState.panX = mx - (mx - graphState.panX) * ratio;
-    graphState.panY = my - (my - graphState.panY) * ratio;
-    graphState.zoom = nextZoom;
-    drawGraph();
-  }, { passive: false });
+    clearFlowHighlight();
+    showHmTooltip(null);
+  });
 
+  canvasArea.addEventListener('mouseleave', () => {
+    clearFlowHighlight();
+    showHmTooltip(null);
+  });
+
+  document.getElementById('hmInspector').addEventListener('click', (e) => {
+    if (e.target.closest('#closeHmInspector')) {
+      hmState.inspector = null;
+      renderHmInspector();
+      return;
+    }
+    const info = hmState.inspector;
+    if (!info) return;
+    if (e.target.closest('#hmInspectorCopy')) {
+      copyText(buildAiPrompt(info.findings || [], info.dups || []), `Copied AI Fix Prompt for ${info.title}`);
+      return;
+    }
+    if (e.target.closest('#hmInspectorFilter')) {
+      if (info.filterType === 'cat') {
+        query = '';
+        catFilter = info.filterVal;
+      } else {
+        query = info.filterVal || '';
+        catFilter = 'all';
+      }
+      sevFilter = hmState.scope === 'crit_high' ? 'all' : 'all';
+      hideFixed = false;
+      findingsVisible = FINDINGS_PAGE_SIZE;
+      document.getElementById('q').value = query;
+      document.getElementById('sev').value = 'all';
+      document.getElementById('cat').value = catFilter;
+      document.getElementById('hideFixedCb').checked = false;
+      activeTab = 'findings';
+      renderAll();
+    }
+  });
+
+  let resizeTimer = null;
   window.addEventListener('resize', () => {
-    if (activeTab === 'graph') drawGraph();
+    if (activeTab !== 'hotspots') return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => renderHotspotView(), 120);
   });
 
-  graphState.mounted = true;
-  buildGraphData(graphState.filter);
-  updateGraphStats();
-  renderGraphInspector();
+  hmState.mounted = true;
+  hmState.tree = buildHotspotTree(hmState.scope);
 }
 
-function renderGraphTab() {
-  if (!graphState.mounted) {
-    mountGraphPane();
+function clearFlowHighlight() {
+  const area = document.getElementById('hmCanvasArea');
+  if (!area) return;
+  area.querySelectorAll('.flow-dim, .flow-hi').forEach(el => {
+    el.classList.remove('flow-dim', 'flow-hi');
+  });
+}
+
+function renderHotspotsTab() {
+  if (!hmState.mounted) {
+    mountHotspotPane();
   }
-  startGraphLoop();
+  renderHotspotView();
 }
 
 function renderTabsVisibility() {
@@ -3071,8 +3128,7 @@ function renderTabsVisibility() {
   document.getElementById('pane-findings').classList.toggle('hidden', activeTab !== 'findings');
   document.getElementById('pane-duplicates').classList.toggle('hidden', activeTab !== 'duplicates');
   document.getElementById('pane-files').classList.toggle('hidden', activeTab !== 'files');
-  document.getElementById('pane-graph').classList.toggle('hidden', activeTab !== 'graph');
-  if (activeTab !== 'graph') stopGraphLoop();
+  document.getElementById('pane-hotspots').classList.toggle('hidden', activeTab !== 'hotspots');
 }
 
 function renderAll() {
@@ -3087,9 +3143,9 @@ function renderAll() {
   } else if (activeTab === 'files') {
     renderFiles();
     renderHeaderAndActions();
-  } else if (activeTab === 'graph') {
+  } else if (activeTab === 'hotspots') {
     renderHeaderAndActions();
-    renderGraphTab();
+    renderHotspotsTab();
   }
 }
 
