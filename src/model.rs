@@ -160,6 +160,8 @@ pub struct FileMetrics {
     pub functions: usize,
     pub max_complexity: usize,
     pub issues: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage_percent: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -171,6 +173,8 @@ pub struct Summary {
     pub by_category: BTreeMap<String, usize>,
     pub duplication_percent: f64,
     pub duplicated_lines: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage_percent: Option<f64>,
     pub total_effort_mins: usize,
     pub quick_wins: usize,
     pub duration_ms: u128,

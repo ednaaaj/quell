@@ -1,3 +1,4 @@
+use crate::config::CustomSecretRule;
 use crate::model::{build_code_context, default_effort_mins, Category, Finding, Severity};
 use crate::walker::ScannedFile;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
@@ -13,15 +14,24 @@ struct SecretRule {
     suggestion: &'static str,
 }
 
+struct CustomCompiledRule {
+    id: String,
+    title: String,
+    severity: Severity,
+    regex: Regex,
+    suggestion: String,
+}
+
 pub struct SecretEngine {
     rules: Vec<SecretRule>,
+    custom_rules: Vec<CustomCompiledRule>,
     prefilter: AhoCorasick,
     keyword_to_rule: Vec<usize>,
     pan_re: Regex,
 }
 
 impl SecretEngine {
-    pub fn new() -> Self {
+    pub fn new(custom: &[CustomSecretRule]) -> Self {
         let specs: Vec<(
             &'static str,
             &'static str,
@@ -247,6 +257,78 @@ impl SecretEngine {
                 3.2,
                 "Rotate this payment gateway credential immediately and store it in a secret vault.",
             ),
+            (
+                "SEC026",
+                "DigitalOcean API Token",
+                Severity::Critical,
+                &["dop_v1_", "doo_v1_", "dor_v1_"],
+                r"\b(do[por]_v1_[0-9a-f]{64})\b",
+                3.3,
+                "Revoke this DigitalOcean token in Cloud Control Panel -> API.",
+            ),
+            (
+                "SEC027",
+                "Shopify Access Token",
+                Severity::Critical,
+                &["shpat_", "shpca_", "shppa_", "shpss_"],
+                r"\b(shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32})\b",
+                3.2,
+                "Rotate the Shopify API token in your Shopify Partner / Admin dashboard.",
+            ),
+            (
+                "SEC028",
+                "Observability / APM Token (New Relic / Sentry)",
+                Severity::Critical,
+                &["NRAK-", "sntrys_"],
+                r"\b(NRAK-[A-Z0-9]{27}|sntrys_[A-Za-z0-9_=-]{40,})\b",
+                3.3,
+                "Revoke this monitoring token and load it from CI/runtime secrets.",
+            ),
+            (
+                "SEC029",
+                "Secret Manager / Platform Token (Vault / Doppler / Postman / PlanetScale)",
+                Severity::Critical,
+                &["PMAK-", "hvs.", "dp.st.", "pscale_tkn_"],
+                r"\b(PMAK-[0-9a-f]{24}-[0-9a-f]{34}|hvs\.[A-Za-z0-9_-]{24,}|dp\.st\.[A-Za-z0-9_.-]{30,}|pscale_tkn_[A-Za-z0-9_-]{32,})\b",
+                3.3,
+                "Revoke this platform token immediately and inject it via environment variables.",
+            ),
+            (
+                "SEC030",
+                "Telegram Bot Token",
+                Severity::High,
+                &[":AA"],
+                r"\b([0-9]{8,10}:AA[0-9A-Za-z_-]{33})\b",
+                3.4,
+                "Revoke this bot token with @BotFather and store it in env vars.",
+            ),
+            (
+                "SEC031",
+                "Mailgun / Mailchimp API Key",
+                Severity::High,
+                &["key-", "-us"],
+                r"\b(key-[0-9a-f]{32}|[0-9a-f]{32}-us[0-9]{1,2})\b",
+                3.3,
+                "Rotate this email provider key and move it out of source control.",
+            ),
+            (
+                "SEC032",
+                "AWS Secret Access Key Assignment",
+                Severity::Critical,
+                &["aws_secret_access_key", "awsSecretAccessKey"],
+                r#"(?i)(?:aws_secret_access_key|awsSecretAccessKey)\s*[:=]\s*["'`]([A-Za-z0-9/+=]{40})["'`]"#,
+                3.5,
+                "Revoke the AWS IAM secret key and use IAM roles or AWS Secrets Manager.",
+            ),
+            (
+                "SEC033",
+                "Hardcoded Signing / Encryption / JWT Secret",
+                Severity::High,
+                &["signing_key", "signingKey", "encryption_key", "encryptionKey", "jwt_secret", "jwtSecret", "webhook_secret", "webhookSecret", "session_secret", "sessionSecret"],
+                r#"(?i)(?:signing_?key|encryption_?key|jwt_?secret|webhook_?secret|session_?secret)\s*[:=]\s*["'`]([^"'`\s]{12,})["'`]"#,
+                3.3,
+                "Generate cryptographic secrets outside source control and inject via env/vault.",
+            ),
         ];
 
         let mut rules = Vec::with_capacity(specs.len());
@@ -281,8 +363,24 @@ impl SecretEngine {
         )
         .expect("valid PAN regex");
 
+        let custom_rules = custom
+            .iter()
+            .filter_map(|c| {
+                let regex = Regex::new(&c.pattern).ok()?;
+                let severity = Severity::from_flag(&c.severity).unwrap_or(Severity::High);
+                Some(CustomCompiledRule {
+                    id: c.id.clone(),
+                    title: c.title.clone(),
+                    severity,
+                    regex,
+                    suggestion: c.suggestion.clone(),
+                })
+            })
+            .collect();
+
         Self {
             rules,
+            custom_rules,
             prefilter,
             keyword_to_rule,
             pan_re,
@@ -360,6 +458,34 @@ impl SecretEngine {
 
         // SEC025: Hardcoded Credit Card PAN (PCI-DSS) with Luhn checksum verification
         self.scan_pan_numbers(file, &mut findings);
+
+        // User-defined custom_rules from quell.json
+        if !self.custom_rules.is_empty() {
+            for (line_idx, line) in file.content.lines().enumerate() {
+                if line.contains("quell-ignore") {
+                    continue;
+                }
+                for rule in &self.custom_rules {
+                    for m in rule.regex.find_iter(line) {
+                        let masked_line = mask_secret_in_line(line, m.start(), m.end());
+                        findings.push(Finding {
+                            rule_id: rule.id.clone(),
+                            title: rule.title.clone(),
+                            message: format!("Custom rule `{}` matched in source.", rule.title),
+                            severity: rule.severity,
+                            category: Category::Secret,
+                            file: file.rel_path.clone(),
+                            line: line_idx + 1,
+                            column: m.start() + 1,
+                            snippet: truncate_snippet(&masked_line, 140),
+                            code_context: build_code_context(&file.content, line_idx + 1, Some(&masked_line)),
+                            effort_mins: default_effort_mins(rule.severity, Category::Secret),
+                            suggestion: rule.suggestion.clone(),
+                        });
+                    }
+                }
+            }
+        }
 
         findings
     }

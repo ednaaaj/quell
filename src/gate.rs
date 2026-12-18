@@ -4,6 +4,7 @@ use crate::model::{Category, Finding, QualityGateResult, Severity};
 pub fn evaluate_gate(
     findings: &[Finding],
     duplication_percent: f64,
+    coverage_percent: Option<f64>,
     gate: &QualityGateConfig,
     fail_on: Option<Severity>,
 ) -> QualityGateResult {
@@ -36,6 +37,15 @@ pub fn evaluate_gate(
             "Duplication: {:.1}% (max allowed: {:.1}%)",
             duplication_percent, gate.max_duplication_percent
         ));
+    }
+
+    if let (Some(min_cov), Some(actual_cov)) = (gate.min_coverage_percent, coverage_percent) {
+        if actual_cov < min_cov {
+            failures.push(format!(
+                "Coverage: {:.1}% (min required: {:.1}%)",
+                actual_cov, min_cov
+            ));
+        }
     }
 
     if let Some(min_sev) = fail_on {

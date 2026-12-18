@@ -99,6 +99,7 @@ pub fn analyze_js_ts(file: &ScannedFile, config: &QuellConfig) -> (Vec<Finding>,
         functions: analyzer.function_count,
         max_complexity: analyzer.max_complexity,
         issues: analyzer.findings.len(),
+        coverage_percent: None,
     };
 
     (analyzer.findings, metrics)
@@ -223,6 +224,36 @@ impl<'a> JsAnalyzer<'a> {
             max_nesting: 0,
             base_nesting: self.nesting,
         });
+    }
+
+    fn check_unreachable(&mut self, stmts: &[Statement<'a>]) {
+        let mut terminated = false;
+        for stmt in stmts {
+            if terminated {
+                if !matches!(stmt, Statement::FunctionDeclaration(_)) {
+                    self.push_finding(
+                        "JS115",
+                        "Unreachable Code",
+                        "Statement after `return`/`throw`/`break`/`continue` will never execute."
+                            .to_string(),
+                        Severity::Medium,
+                        Category::Smell,
+                        stmt.span().start,
+                        "Remove the dead code or fix the control flow.",
+                    );
+                    break;
+                }
+            }
+            if matches!(
+                stmt,
+                Statement::ReturnStatement(_)
+                    | Statement::ThrowStatement(_)
+                    | Statement::BreakStatement(_)
+                    | Statement::ContinueStatement(_)
+            ) {
+                terminated = true;
+            }
+        }
     }
 
     fn check_file_level_smells(&mut self, code_lines: usize) {
@@ -521,6 +552,19 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
 
     fn visit_if_statement(&mut self, it: &IfStatement<'a>) {
         self.inc_complexity();
+        // JS117: Assignment inside if condition: if (a = b)
+        if matches!(it.test.without_parentheses(), Expression::AssignmentExpression(_)) {
+            self.push_finding(
+                "JS117",
+                "Assignment Inside Condition",
+                "Assigning a value inside an `if (...)` condition is usually a typo for `===`."
+                    .to_string(),
+                Severity::Medium,
+                Category::Smell,
+                it.test.span().start,
+                "Use `===` for comparison, or move the assignment before the `if` statement.",
+            );
+        }
         if let Statement::BlockStatement(b) = &it.consequent {
             if b.body.is_empty() {
                 self.push_finding(
@@ -550,6 +594,78 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
         self.enter_nesting();
         walk::walk_if_statement(self, it);
         self.exit_nesting();
+    }
+
+    fn visit_block_statement(&mut self, it: &BlockStatement<'a>) {
+        self.check_unreachable(&it.body);
+        walk::walk_block_statement(self, it);
+    }
+
+    fn visit_switch_statement(&mut self, it: &SwitchStatement<'a>) {
+        // JS120: Missing default case in switch
+        if !it.cases.is_empty() && !it.cases.iter().any(|c| c.test.is_none()) {
+            self.push_finding(
+                "JS120",
+                "Switch Missing Default Case",
+                "`switch` statement has no `default:` branch to handle unexpected values."
+                    .to_string(),
+                Severity::Low,
+                Category::Smell,
+                it.span.start,
+                "Add a `default:` branch (or explicit exhaustiveness check).",
+            );
+        }
+        walk::walk_switch_statement(self, it);
+    }
+
+    fn visit_object_expression(&mut self, it: &ObjectExpression<'a>) {
+        // JS119: Duplicate object literal keys
+        let mut seen = std::collections::HashSet::new();
+        for prop in &it.properties {
+            if let ObjectPropertyKind::ObjectProperty(p) = prop {
+                if let PropertyKey::StaticIdentifier(id) = &p.key {
+                    let name = id.name.as_str();
+                    if !seen.insert(name) {
+                        self.push_finding(
+                            "JS119",
+                            "Duplicate Object Key",
+                            format!("Object literal defines duplicate key `{name}`, silently overwriting the earlier value."),
+                            Severity::Medium,
+                            Category::Smell,
+                            id.span.start,
+                            "Remove or rename the duplicate property.",
+                        );
+                    }
+                }
+            }
+        }
+        walk::walk_object_expression(self, it);
+    }
+
+    fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
+        // JS023: Math.random() assigned to security/token/otp/secret variable
+        if let BindingPattern::BindingIdentifier(id) = &it.id {
+            let name = id.name.as_str().to_ascii_lowercase();
+            let is_sec_var = ["token", "secret", "nonce", "otp", "salt", "session", "apikey", "api_key"]
+                .iter()
+                .any(|k| name.contains(k));
+            if is_sec_var {
+                if let Some(init) = &it.init {
+                    if expr_contains_math_random(init) {
+                        self.push_finding(
+                            "JS023",
+                            "Insecure Math.random() for Security Value",
+                            format!("Using `Math.random()` to generate `{}` is predictable.", id.name.as_str()),
+                            Severity::High,
+                            Category::Security,
+                            init.span().start,
+                            "Use `crypto.randomBytes()` or `crypto.randomUUID()` instead of `Math.random()`.",
+                        );
+                    }
+                }
+            }
+        }
+        walk::walk_variable_declarator(self, it);
     }
 
     fn visit_for_statement(&mut self, it: &ForStatement<'a>) {
@@ -591,6 +707,7 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
         if it.test.is_some() {
             self.inc_complexity();
         }
+        self.check_unreachable(&it.consequent);
         walk::walk_switch_case(self, it);
     }
 
@@ -879,16 +996,56 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
 
     fn visit_new_expression(&mut self, it: &NewExpression<'a>) {
         if let Expression::Identifier(id) = &it.callee {
-            if id.name.as_str() == "Function" {
-                self.push_finding(
-                    "JS001",
-                    "Dynamic Code Execution (new Function)",
-                    "`new Function()` compiles strings as executable code.".to_string(),
-                    Severity::High,
-                    Category::Security,
-                    it.span.start,
-                    "Avoid dynamic code generation; use explicit functions.",
-                );
+            match id.name.as_str() {
+                "Function" => {
+                    self.push_finding(
+                        "JS001",
+                        "Dynamic Code Execution (new Function)",
+                        "`new Function()` compiles strings as executable code.".to_string(),
+                        Severity::High,
+                        Category::Security,
+                        it.span.start,
+                        "Avoid dynamic code generation; use explicit functions.",
+                    );
+                }
+                "Promise" => {
+                    // JS118: new Promise(async (...) => ...) swallows rejections
+                    let is_async = match it.arguments.first().and_then(|a| a.as_expression()) {
+                        Some(Expression::ArrowFunctionExpression(f)) => f.r#async,
+                        Some(Expression::FunctionExpression(f)) => f.r#async,
+                        _ => false,
+                    };
+                    if is_async {
+                        self.push_finding(
+                            "JS118",
+                            "Async Promise Executor",
+                            "`new Promise(async ...)` is an anti-pattern that can silently swallow thrown rejections."
+                                .to_string(),
+                            Severity::Medium,
+                            Category::Smell,
+                            it.span.start,
+                            "Remove `new Promise` and use an `async` function directly.",
+                        );
+                    }
+                }
+                "RegExp" => {
+                    // JS024: Dynamic RegExp construction risks ReDoS
+                    if let Some(arg) = it.arguments.first().and_then(|a| a.as_expression()) {
+                        if !matches!(arg, Expression::StringLiteral(_)) {
+                            self.push_finding(
+                                "JS024",
+                                "Dynamic RegExp Construction (ReDoS Risk)",
+                                "`new RegExp()` with non-literal input risks Regular Expression DoS."
+                                    .to_string(),
+                                Severity::Medium,
+                                Category::Security,
+                                it.span.start,
+                                "Escape user input or use static regex literals / linear-time matchers.",
+                            );
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         walk::walk_new_expression(self, it);
@@ -897,7 +1054,19 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
     fn visit_assignment_expression(&mut self, it: &AssignmentExpression<'a>) {
         if let AssignmentTarget::StaticMemberExpression(mem) = &it.left {
             let prop = mem.property.name.as_str();
-            if prop == "innerHTML" || prop == "outerHTML" {
+            if prop == "__proto__" {
+                // JS020: Prototype pollution
+                self.push_finding(
+                    "JS020",
+                    "Prototype Pollution (__proto__ Assignment)",
+                    "Mutating `__proto__` can pollute `Object.prototype` across the application."
+                        .to_string(),
+                    Severity::High,
+                    Category::Security,
+                    it.span.start,
+                    "Use `Object.create(null)` or `Map` instead of mutating `__proto__`.",
+                );
+            } else if prop == "innerHTML" || prop == "outerHTML" {
                 // Clearing with an empty string literal (`el.innerHTML = ''`) is safe
                 let is_empty_str = matches!(
                     &it.right,
@@ -978,6 +1147,26 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                     it.span.start,
                     "Render structured JSX or sanitize with DOMPurify first.",
                 );
+            } else if attr_name == "href" {
+                // JS025: javascript: URI in JSX href (XSS)
+                if let Some(JSXAttributeValue::StringLiteral(s)) = &it.value {
+                    if s.value
+                        .as_str()
+                        .map(|v| v.trim_start().to_ascii_lowercase().starts_with("javascript:"))
+                        .unwrap_or(false)
+                    {
+                        self.push_finding(
+                            "JS025",
+                            "XSS via javascript: URI in JSX href",
+                            "`href=\"javascript:...\"` executes script on click and is a React XSS vector."
+                                .to_string(),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Use a `<button onClick={...}>` or validate URLs to allow only `https:`/`http:`.",
+                        );
+                    }
+                }
             } else if attr_name == "key" {
                 // JS015: key={index} / key={idx} / key={i}
                 if let Some(JSXAttributeValue::ExpressionContainer(ec)) = &it.value {
@@ -1041,6 +1230,37 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                 "Use `https://` to protect data in transit.",
             );
         }
+    }
+}
+
+fn expr_contains_math_random(expr: &Expression<'_>) -> bool {
+    match expr {
+        Expression::CallExpression(call) => {
+            if let Expression::StaticMemberExpression(mem) = &call.callee {
+                if mem.property.name.as_str() == "random" {
+                    if let Expression::Identifier(obj) = &mem.object {
+                        if obj.name.as_str() == "Math" {
+                            return true;
+                        }
+                    }
+                }
+            }
+            if let Expression::StaticMemberExpression(mem) = &call.callee {
+                if expr_contains_math_random(&mem.object) {
+                    return true;
+                }
+            }
+            call.arguments
+                .iter()
+                .filter_map(|a| a.as_expression())
+                .any(expr_contains_math_random)
+        }
+        Expression::BinaryExpression(b) => {
+            expr_contains_math_random(&b.left) || expr_contains_math_random(&b.right)
+        }
+        Expression::TemplateLiteral(t) => t.expressions.iter().any(expr_contains_math_random),
+        Expression::ParenthesizedExpression(p) => expr_contains_math_random(&p.expression),
+        _ => false,
     }
 }
 

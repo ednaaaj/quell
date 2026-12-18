@@ -1,5 +1,7 @@
 mod ast_js;
 mod config;
+mod coverage;
+mod deps;
 mod duplication;
 mod gate;
 mod lang_checks;
@@ -65,6 +67,10 @@ struct Cli {
     /// Path to quell.json config file
     #[arg(long, value_name = "FILE")]
     config: Option<PathBuf>,
+
+    /// Path to lcov.info coverage report to include coverage metrics & gate checks
+    #[arg(long, value_name = "FILE")]
+    coverage: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -111,8 +117,12 @@ fn run() -> Result<bool, String> {
     };
 
     let files = walker::collect_files(&root, mode, &config)?;
-    let secret_engine = SecretEngine::new();
+    let secret_engine = SecretEngine::new(&config.custom_rules);
     let lang_engine = lang_checks::LangEngine::new();
+    let cov_data = match cli.coverage.as_deref() {
+        Some(p) => Some(coverage::load_lcov(p, &root)?),
+        None => None,
+    };
 
     // Parallel per-file analysis
     let per_file: Vec<(Vec<Finding>, FileMetrics)> = files
@@ -120,6 +130,7 @@ fn run() -> Result<bool, String> {
         .map(|file| {
             let mut file_findings = secret_engine.scan_file(file);
             file_findings.extend(lang_engine.scan_file(file));
+            file_findings.extend(deps::scan_manifest(file));
             let mut metrics = if ast_js::is_js_ts_file(&file.rel_path) {
                 let (js_findings, m) = ast_js::analyze_js_ts(file, &config);
                 file_findings.extend(js_findings);
@@ -138,9 +149,13 @@ fn run() -> Result<bool, String> {
                     functions: 0,
                     max_complexity: 0,
                     issues: 0,
+                    coverage_percent: None,
                 }
             };
             metrics.issues = file_findings.len();
+            if let Some(ref cd) = cov_data {
+                metrics.coverage_percent = cd.per_file.get(&file.rel_path).copied();
+            }
             (file_findings, metrics)
         })
         .collect();
@@ -177,7 +192,14 @@ fn run() -> Result<bool, String> {
         *by_category.entry(f.category.as_str().to_string()).or_insert(0) += 1;
     }
 
-    let quality_gate = gate::evaluate_gate(&findings, duplication_percent, &config.quality_gate, fail_on);
+    let coverage_percent = cov_data.as_ref().and_then(|c| c.total_percent);
+    let quality_gate = gate::evaluate_gate(
+        &findings,
+        duplication_percent,
+        coverage_percent,
+        &config.quality_gate,
+        fail_on,
+    );
     let grade = gate::compute_grade(&findings, duplication_percent);
 
     let total_effort_mins: usize = findings.iter().map(|f| f.effort_mins).sum();
@@ -195,6 +217,7 @@ fn run() -> Result<bool, String> {
             by_category,
             duplication_percent,
             duplicated_lines,
+            coverage_percent,
             total_effort_mins,
             quick_wins,
             duration_ms: started.elapsed().as_millis(),

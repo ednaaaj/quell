@@ -9,6 +9,7 @@ pub struct QualityGateConfig {
     pub max_critical: usize,
     pub max_high: usize,
     pub max_duplication_percent: f64,
+    pub min_coverage_percent: Option<f64>,
 }
 
 impl Default for QualityGateConfig {
@@ -18,8 +19,28 @@ impl Default for QualityGateConfig {
             max_critical: 0,
             max_high: 0,
             max_duplication_percent: 10.0,
+            min_coverage_percent: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomSecretRule {
+    pub id: String,
+    pub title: String,
+    pub pattern: String,
+    #[serde(default = "default_high")]
+    pub severity: String,
+    #[serde(default = "default_custom_suggestion")]
+    pub suggestion: String,
+}
+
+fn default_high() -> String {
+    "high".to_string()
+}
+
+fn default_custom_suggestion() -> String {
+    "Remove this matched secret from source control and inject it via environment variables.".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,6 +52,7 @@ pub struct QuellConfig {
     pub max_nesting: usize,
     pub min_duplicate_lines: usize,
     pub quality_gate: QualityGateConfig,
+    pub custom_rules: Vec<CustomSecretRule>,
 }
 
 impl Default for QuellConfig {
@@ -42,6 +64,7 @@ impl Default for QuellConfig {
             max_nesting: 4,
             min_duplicate_lines: 8,
             quality_gate: QualityGateConfig::default(),
+            custom_rules: vec![],
         }
     }
 }

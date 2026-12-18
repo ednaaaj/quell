@@ -29,9 +29,13 @@ pub fn print_terminal(report: &ScanReport, html_path: Option<&str>) {
     let med = s.by_severity.get("medium").copied().unwrap_or(0);
     let low = s.by_severity.get("low").copied().unwrap_or(0);
 
+    let cov_str = match s.coverage_percent {
+        Some(c) => format!("  |  Coverage: {BOLD}{:.1}%{RESET}", c),
+        None => String::new(),
+    };
     println!(
-        "Issues: {BOLD}{}{RESET}  ({RED}critical: {}{RESET}, {MAGENTA}high: {}{RESET}, {YELLOW}medium: {}{RESET}, {CYAN}low: {}{RESET})  |  Duplication: {BOLD}{:.1}%{RESET}",
-        s.total_issues, crit, high, med, low, s.duplication_percent
+        "Issues: {BOLD}{}{RESET}  ({RED}critical: {}{RESET}, {MAGENTA}high: {}{RESET}, {YELLOW}medium: {}{RESET}, {CYAN}low: {}{RESET})  |  Duplication: {BOLD}{:.1}%{RESET}{}",
+        s.total_issues, crit, high, med, low, s.duplication_percent, cov_str
     );
 
     if !report.findings.is_empty() {

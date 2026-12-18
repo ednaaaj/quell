@@ -196,6 +196,26 @@ impl LangEngine {
                 r"(?i)\b[a-z0-9_]*(?:token|secret|password|otp|nonce|api_key)[a-z0-9_]*\s*=\s*[^\n]*\brandom\.(?:choice|randint|random|randrange)\b",
                 "Use Python's `secrets.token_urlsafe()` or `secrets.choice()`.",
             ),
+            (
+                "PY013",
+                "Server-Side Template Injection (render_template_string)",
+                "`render_template_string()` with dynamic input allows full SSTI/RCE.",
+                Severity::Critical,
+                Category::Security,
+                Lang::Python,
+                r"\brender_template_string\s*\(",
+                "Render static template files via `render_template()` and pass data as context args.",
+            ),
+            (
+                "PY014",
+                "Weak Cipher Mode DES/RC4/ECB (Python)",
+                "DES, ARC4/RC4, and AES ECB mode are cryptographically broken.",
+                Severity::High,
+                Category::Security,
+                Lang::Python,
+                r"\b(?:DES|ARC4|MODE_ECB|algorithms\.TripleDES|modes\.ECB)\b",
+                "Use AES-GCM (`AES.MODE_GCM` / `Fernet` / `ChaCha20Poly1305`).",
+            ),
             // Go
             (
                 "GO001",
@@ -296,6 +316,16 @@ impl LangEngine {
                 Lang::Go,
                 r"\b(?:os\.(?:Chmod|WriteFile|MkdirAll|OpenFile))\s*\([^\n]*\b0o?777\b",
                 "Use least-privilege permissions (`0600` for secrets, `0644`/`0755` for standard files).",
+            ),
+            (
+                "GO009",
+                "Weak Cipher DES/RC4 (Go)",
+                "`crypto/des` and `crypto/rc4` are broken symmetric ciphers.",
+                Severity::High,
+                Category::Security,
+                Lang::Go,
+                r#""crypto/(?:des|rc4)""#,
+                "Use `crypto/aes` with GCM (`cipher.NewGCM`) or `chacha20poly1305`.",
             ),
             // Rust
             (
@@ -509,6 +539,16 @@ impl LangEngine {
                 r"\b(?:ALLOW_ALL_HOSTNAME_VERIFIER|NoopHostnameVerifier)\b",
                 "Use default strict TLS hostname verification.",
             ),
+            (
+                "JV010",
+                "Weak Cipher DES/RC4/AES-ECB (Java)",
+                "`Cipher.getInstance` using DES, RC4, or ECB mode leaks plaintext structure.",
+                Severity::High,
+                Category::Security,
+                Lang::Java,
+                r#"Cipher\.getInstance\s*\(\s*"(?:DES|DESede|RC4|AES/ECB)"#,
+                "Use `AES/GCM/NoPadding` with a random 12-byte IV.",
+            ),
             // PHP
             (
                 "PHP001",
@@ -619,6 +659,16 @@ impl LangEngine {
                 Lang::Php,
                 r"CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:false|0)\b",
                 "Keep TLS verification enabled (`CURLOPT_SSL_VERIFYPEER => true`, `CURLOPT_SSL_VERIFYHOST => 2`).",
+            ),
+            (
+                "PHP009",
+                "Weak OpenSSL Cipher DES/RC4/ECB (PHP)",
+                "DES, RC4, and ECB modes in `openssl_encrypt` are insecure.",
+                Severity::High,
+                Category::Security,
+                Lang::Php,
+                r#"(?i)openssl_encrypt\s*\([^\n]*['"](?:des|rc4|aes-[0-9]+-ecb)"#,
+                "Use `aes-256-gcm` with a cryptographically random IV and authentication tag.",
             ),
             // Dockerfile
             (
