@@ -71,6 +71,22 @@ struct Cli {
     /// Path to lcov.info coverage report to include coverage metrics & gate checks
     #[arg(long, value_name = "FILE")]
     coverage: Option<PathBuf>,
+
+    /// Project key metadata (overrides quell.json / QUELL_PROJECT_KEY / CI_PROJECT_NAME)
+    #[arg(long, value_name = "KEY")]
+    project_key: Option<String>,
+
+    /// Project display name (overrides quell.json / QUELL_PROJECT_NAME)
+    #[arg(long, value_name = "NAME")]
+    project_name: Option<String>,
+
+    /// Comma-separated rule IDs to disable for this run (e.g. --disable-rule JS109,JS120)
+    #[arg(long, value_name = "IDS")]
+    disable_rule: Option<String>,
+
+    /// Generate a starter quell.json config file in the target directory and exit
+    #[arg(long)]
+    init: bool,
 }
 
 fn main() -> ExitCode {
@@ -98,14 +114,73 @@ fn run() -> Result<bool, String> {
         .canonicalize()
         .map_err(|e| format!("invalid path {}: {e}", cli.path.display()))?;
 
-    let config = QuellConfig::load(&root, cli.config.as_deref())?;
+    if cli.init {
+        let target = root.join("quell.json");
+        if target.exists() {
+            return Err(format!("{} already exists", target.display()));
+        }
+        let default_name = root
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("my-project")
+            .to_string();
+        let starter = QuellConfig {
+            project_key: Some(format!("org:{default_name}")),
+            project_name: Some(default_name),
+            project_version: Some("1.0.0".to_string()),
+            ..QuellConfig::default()
+        };
+        let json = serde_json::to_string_pretty(&starter)
+            .map_err(|e| format!("failed to serialize starter config: {e}"))?;
+        std::fs::write(&target, format!("{json}\n"))
+            .map_err(|e| format!("failed to write {}: {e}", target.display()))?;
+        println!("Created {}", target.display());
+        return Ok(true);
+    }
 
-    let fail_on = match cli.fail_on.as_deref() {
-        Some(raw) => Some(
+    let mut config = QuellConfig::load(&root, cli.config.as_deref())?;
+
+    // Dynamic CI/env/CLI overrides (like Sonar -D flags, but simpler)
+    if let Some(k) = cli
+        .project_key
+        .or_else(|| std::env::var("QUELL_PROJECT_KEY").ok())
+        .or_else(|| std::env::var("CI_PROJECT_NAME").ok())
+    {
+        if !k.is_empty() {
+            config.project_key = Some(k);
+        }
+    }
+    if let Some(n) = cli
+        .project_name
+        .or_else(|| std::env::var("QUELL_PROJECT_NAME").ok())
+    {
+        if !n.is_empty() {
+            config.project_name = Some(n);
+        }
+    }
+    if let Some(raw_disabled) = cli
+        .disable_rule
+        .or_else(|| std::env::var("QUELL_DISABLE_RULES").ok())
+    {
+        for id in raw_disabled.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            config.disabled_rules.push(id.to_ascii_uppercase());
+        }
+    }
+    let disabled_set: std::collections::HashSet<String> = config
+        .disabled_rules
+        .iter()
+        .map(|s| s.to_ascii_uppercase())
+        .collect();
+
+    let fail_on_raw = cli
+        .fail_on
+        .or_else(|| std::env::var("QUELL_FAIL_ON").ok());
+    let fail_on = match fail_on_raw.as_deref() {
+        Some(raw) if !raw.is_empty() => Some(
             Severity::from_flag(raw)
                 .ok_or_else(|| format!("invalid --fail-on severity `{raw}` (use critical|high|medium|low|info)"))?,
         ),
-        None => None,
+        _ => None,
     };
 
     let mode = if cli.staged {
@@ -152,6 +227,9 @@ fn run() -> Result<bool, String> {
                     coverage_percent: None,
                 }
             };
+            if !disabled_set.is_empty() {
+                file_findings.retain(|f| !disabled_set.contains(&f.rule_id.to_ascii_uppercase()));
+            }
             metrics.issues = file_findings.len();
             if let Some(ref cd) = cov_data {
                 metrics.coverage_percent = cd.per_file.get(&file.rel_path).copied();
@@ -208,6 +286,8 @@ fn run() -> Result<bool, String> {
     let scan_report = ScanReport {
         tool: "quell".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        project_key: config.project_key.clone(),
+        project_name: config.project_name.clone(),
         root: root.display().to_string(),
         summary: Summary {
             files_scanned: files.len(),

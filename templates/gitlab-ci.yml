@@ -1,0 +1,28 @@
+# Drop-in GitLab CI stage for quell (fast, zero-JVM, zero yarn install)
+# Include in your .gitlab-ci.yml or copy this job directly.
+
+quell_scan:
+  stage: security review
+  image: node:22-alpine
+  variables:
+    QUELL_PROJECT_KEY: "${CI_PROJECT_PATH_SLUG}"
+    QUELL_PROJECT_NAME: "${CI_PROJECT_NAME}"
+    QUELL_FAIL_ON: "high"
+  script:
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50
+        npx -y quell-scan --diff "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --html quell-report/index.html --sarif quell.sarif.json
+      else
+        npx -y quell-scan --html quell-report/index.html --sarif quell.sarif.json
+      fi
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  artifacts:
+    when: always
+    paths:
+      - quell-report/index.html
+      - quell.sarif.json
+    expire_in: 7 days
+  allow_failure: false

@@ -141,25 +141,25 @@ impl<'a> JsAnalyzer<'a> {
         (line, col)
     }
 
+    fn line_slice(&self, line: usize) -> &str {
+        let idx = line.saturating_sub(1);
+        let Some(&start) = self.line_starts.get(idx) else {
+            return "";
+        };
+        let end = self
+            .line_starts
+            .get(idx + 1)
+            .copied()
+            .unwrap_or(self.file.content.len());
+        self.file.content[start..end].trim_end_matches(&['\r', '\n'][..])
+    }
+
     fn line_text(&self, line: usize) -> String {
-        self.file
-            .content
-            .lines()
-            .nth(line.saturating_sub(1))
-            .unwrap_or("")
-            .trim()
-            .chars()
-            .take(140)
-            .collect()
+        self.line_slice(line).trim().chars().take(140).collect()
     }
 
     fn is_ignored(&self, line: usize) -> bool {
-        self.file
-            .content
-            .lines()
-            .nth(line.saturating_sub(1))
-            .map(|l| l.contains("quell-ignore"))
-            .unwrap_or(false)
+        self.line_slice(line).contains("quell-ignore")
     }
 
     fn push_finding(

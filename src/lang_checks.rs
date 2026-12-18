@@ -2,7 +2,7 @@ use crate::model::{build_code_context, default_effort_mins, Category, Finding, S
 use crate::walker::ScannedFile;
 use regex::Regex;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Lang {
     Python,
     Go,
@@ -22,13 +22,12 @@ struct LineRule {
     message: &'static str,
     severity: Severity,
     category: Category,
-    lang: Lang,
     regex: Regex,
     suggestion: &'static str,
 }
 
 pub struct LangEngine {
-    rules: Vec<LineRule>,
+    rules_by_lang: std::collections::HashMap<Lang, Vec<LineRule>>,
     go_open_re: Regex,
     go_close_re: Regex,
 }
@@ -856,24 +855,22 @@ impl LangEngine {
             ),
         ];
 
-        let rules = specs
-            .into_iter()
-            .map(
-                |(id, title, message, severity, category, lang, pattern, suggestion)| LineRule {
-                    id,
-                    title,
-                    message,
-                    severity,
-                    category,
-                    lang,
-                    regex: Regex::new(pattern).expect("valid lang regex"),
-                    suggestion,
-                },
-            )
-            .collect();
+        let mut rules_by_lang: std::collections::HashMap<Lang, Vec<LineRule>> =
+            std::collections::HashMap::new();
+        for (id, title, message, severity, category, lang, pattern, suggestion) in specs {
+            rules_by_lang.entry(lang).or_default().push(LineRule {
+                id,
+                title,
+                message,
+                severity,
+                category,
+                regex: Regex::new(pattern).expect("valid lang regex"),
+                suggestion,
+            });
+        }
 
         Self {
-            rules,
+            rules_by_lang,
             go_open_re: Regex::new(r"\b(?:os\.Open|sql\.Open|http\.Get)\s*\(").unwrap(),
             go_close_re: Regex::new(r"\bdefer\s+[^\n]*\.Close\s*\(").unwrap(),
         }
@@ -884,6 +881,9 @@ impl LangEngine {
         if lang == Lang::Other {
             return Vec::new();
         }
+        let Some(lang_rules) = self.rules_by_lang.get(&lang) else {
+            return Vec::new();
+        };
 
         let mut findings = Vec::new();
 
@@ -896,10 +896,7 @@ impl LangEngine {
                 continue;
             }
 
-            for rule in &self.rules {
-                if rule.lang != lang {
-                    continue;
-                }
+            for rule in lang_rules {
                 if let Some(m) = rule.regex.find(line) {
                     // For .env files, skip .env.example / .env.template and obvious placeholders
                     if lang == Lang::Env {

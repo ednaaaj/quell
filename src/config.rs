@@ -46,7 +46,11 @@ fn default_custom_suggestion() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct QuellConfig {
+    pub project_key: Option<String>,
+    pub project_name: Option<String>,
+    pub project_version: Option<String>,
     pub exclude: Vec<String>,
+    pub disabled_rules: Vec<String>,
     pub max_complexity: usize,
     pub max_function_lines: usize,
     pub max_nesting: usize,
@@ -58,7 +62,11 @@ pub struct QuellConfig {
 impl Default for QuellConfig {
     fn default() -> Self {
         Self {
+            project_key: None,
+            project_name: None,
+            project_version: None,
             exclude: vec![],
+            disabled_rules: vec![],
             max_complexity: 15,
             max_function_lines: 80,
             max_nesting: 4,
