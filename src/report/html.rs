@@ -317,29 +317,39 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
 
   /* Gate Failure Notice */
   .gate-notice {
-    background: var(--fail-bg);
-    border: 1px solid var(--fail-bd);
-    border-radius: 8px;
-    padding: 10px 14px;
-    margin-bottom: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--fail-dot);
+    border-radius: 6px;
+    padding: 9px 14px;
+    margin-bottom: 14px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px 16px;
+    gap: 8px 12px;
   }
   .gate-notice-title {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     color: var(--fail);
     font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding-right: 12px;
+    border-right: 1px solid var(--border);
+  }
+  .gate-notice-title svg {
+    width: 14px;
+    height: 14px;
     flex-shrink: 0;
   }
   .gate-reasons {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 14px;
+    align-items: center;
+    gap: 6px 8px;
     font-size: 12px;
     color: var(--text-2);
   }
@@ -347,11 +357,18 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .gate-reason::before {
     content: "";
-    width: 4px;
-    height: 4px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
     background: var(--fail-dot);
     flex-shrink: 0;
