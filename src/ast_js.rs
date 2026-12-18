@@ -226,7 +226,7 @@ impl<'a> JsAnalyzer<'a> {
         });
     }
 
-    fn check_unreachable(&mut self, stmts: &[Statement<'a>]) {
+    fn check_unreachable(&mut self, stmts: &[Statement<'_>]) {
         let mut terminated = false;
         for stmt in stmts {
             if terminated {
