@@ -8,7 +8,7 @@ use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 use oxc_syntax::scope::ScopeFlags;
 
-const SENSITIVE_NAMES: &[&str] = &[
+const SENSITIVE_SUBSTRINGS: &[&str] = &[
     "password",
     "passwd",
     "secret",
@@ -22,22 +22,23 @@ const SENSITIVE_NAMES: &[&str] = &[
     "credit_card",
     "cardnumber",
     "card_number",
-    "cvv",
-    "cvc",
-    "pan",
-    "ssn",
     "clientsecret",
     "client_secret",
     "webhooksecret",
     "webhook_secret",
 ];
 
+const SENSITIVE_EXACT: &[&str] = &["cvv", "cvc", "pan", "ssn"];
+
 const TIMING_SAFE_NAMES: &[&str] = &[
-    "signature",
     "hmac",
     "digest",
     "webhooksecret",
     "webhook_secret",
+    "webhook_signature",
+    "webhooksignature",
+    "expectedsignature",
+    "expected_signature",
     "apikey",
     "api_key",
 ];
@@ -772,15 +773,22 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
         if let AssignmentTarget::StaticMemberExpression(mem) = &it.left {
             let prop = mem.property.name.as_str();
             if prop == "innerHTML" || prop == "outerHTML" {
-                self.push_finding(
-                    "JS002",
-                    "DOM XSS Sink (innerHTML)",
-                    format!("Assigning to `.{prop}` can introduce Cross-Site Scripting (XSS)."),
-                    Severity::High,
-                    Category::Security,
-                    it.span.start,
-                    "Use `.textContent` or sanitize HTML with DOMPurify before rendering.",
+                // Clearing with an empty string literal (`el.innerHTML = ''`) is safe
+                let is_empty_str = matches!(
+                    &it.right,
+                    Expression::StringLiteral(s) if s.value.as_str() == Some("")
                 );
+                if !is_empty_str {
+                    self.push_finding(
+                        "JS002",
+                        "DOM XSS Sink (innerHTML)",
+                        format!("Assigning to `.{prop}` can introduce Cross-Site Scripting (XSS)."),
+                        Severity::High,
+                        Category::Security,
+                        it.span.start,
+                        "Use `.textContent` or sanitize HTML with DOMPurify before rendering.",
+                    );
+                }
             }
         }
         walk::walk_assignment_expression(self, it);
@@ -1002,7 +1010,14 @@ fn find_sensitive_expr_name(expr: &Expression<'_>) -> Option<String> {
 
 fn is_sensitive_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    SENSITIVE_NAMES.iter().any(|s| lower.contains(s))
+    // Exclude design-system token collections (e.g. `TOKENS`, `designTokens`, `themeTokens`)
+    if lower == "tokens" || lower.contains("designtoken") || lower.contains("themetoken") || lower.contains("colortoken") {
+        return false;
+    }
+    if SENSITIVE_EXACT.iter().any(|&e| lower == e || lower.ends_with(&format!("_{e}"))) {
+        return true;
+    }
+    SENSITIVE_SUBSTRINGS.iter().any(|s| lower.contains(s))
 }
 
 fn compute_line_starts(content: &str) -> Vec<usize> {

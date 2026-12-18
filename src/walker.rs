@@ -20,6 +20,17 @@ const DEFAULT_IGNORED_DIRS: &[&str] = &[
     ".nuxt",
     ".svelte-kit",
     ".astro",
+    ".turbo",
+    ".expo",
+    ".storybook",
+    "storybook-static",
+    ".cache",
+    ".vercel",
+    ".agents",
+    ".claude",
+    ".gemini",
+    "__snapshots__",
+    "Pods",
     "coverage",
     "quell-report",
     ".quell-report",
@@ -160,6 +171,10 @@ fn should_skip(root: &Path, path: &Path, config: &QuellConfig) -> bool {
 
     if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
         if DEFAULT_IGNORED_FILES.contains(&name)
+            || name.ends_with(".lock")
+            || name.ends_with(".snap")
+            || name.ends_with(".svg")
+            || name.ends_with(".pbxproj")
             || name.ends_with(".min.js")
             || name.ends_with(".min.css")
             || name.ends_with(".bundle.js")

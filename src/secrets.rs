@@ -17,6 +17,7 @@ pub struct SecretEngine {
     rules: Vec<SecretRule>,
     prefilter: AhoCorasick,
     keyword_to_rule: Vec<usize>,
+    pan_re: Regex,
 }
 
 impl SecretEngine {
@@ -275,10 +276,16 @@ impl SecretEngine {
             .build(&all_keywords)
             .expect("valid aho-corasick prefilter");
 
+        let pan_re = Regex::new(
+            r"\b((?:4[0-9]{3}|5[1-5][0-9]{2}|3[47][0-9]{2}|6(?:011|5[0-9]{2}))(?:[ -]?[0-9]{4}){2,3}(?:[ -]?[0-9]{1,4})?)\b",
+        )
+        .expect("valid PAN regex");
+
         Self {
             rules,
             prefilter,
             keyword_to_rule,
+            pan_re,
         }
     }
 
@@ -322,7 +329,10 @@ impl SecretEngine {
                     let secret_match = caps.get(1).unwrap_or(full_match);
                     let secret_val = secret_match.as_str();
 
-                    if is_placeholder(secret_val) {
+                    if rule.id == "SEC010" && secret_val.starts_with('/') {
+                    continue;
+                }
+                if is_placeholder(secret_val) {
                         continue;
                     }
                     if rule.min_entropy > 0.0 && shannon_entropy(secret_val) < rule.min_entropy {
@@ -355,8 +365,21 @@ impl SecretEngine {
     }
 
     fn scan_pan_numbers(&self, file: &ScannedFile, findings: &mut Vec<Finding>) {
-        // Only inspect lines that contain card-like digit groups (13-19 digits with optional spaces/dashes)
-        let pan_re = Regex::new(r"\b((?:4[0-9]{3}|5[1-5][0-9]{2}|3[47][0-9]{2}|6(?:011|5[0-9]{2}))(?:[ -]?[0-9]{4}){2,3}(?:[ -]?[0-9]{1,4})?)\b").unwrap();
+        // Skip test/story/mock files where sandbox card numbers are expected
+        let lower_path = file.rel_path.to_ascii_lowercase();
+        if lower_path.contains("__tests__")
+            || lower_path.contains("__mocks__")
+            || lower_path.contains("/mocks/")
+            || lower_path.ends_with(".test.ts")
+            || lower_path.ends_with(".test.tsx")
+            || lower_path.ends_with(".spec.ts")
+            || lower_path.ends_with(".spec.tsx")
+            || lower_path.ends_with(".stories.ts")
+            || lower_path.ends_with(".stories.tsx")
+        {
+            return;
+        }
+
         for (line_idx, line) in file.content.lines().enumerate() {
             if line.contains("quell-ignore") {
                 continue;
@@ -364,13 +387,33 @@ impl SecretEngine {
             if !line.bytes().any(|b| matches!(b, b'3' | b'4' | b'5' | b'6')) {
                 continue;
             }
-            for m in pan_re.find_iter(line) {
-                let digits: String = m.as_str().chars().filter(|c| c.is_ascii_digit()).collect();
+            // Require card/payment context or formatted card separators to avoid flagging numeric hotel/order IDs
+            let line_lower = line.to_ascii_lowercase();
+            let has_card_ctx = line_lower.contains("card")
+                || line_lower.contains("pan")
+                || line_lower.contains("visa")
+                || line_lower.contains("mastercard")
+                || line_lower.contains("credit")
+                || line_lower.contains("debit");
+
+            for m in self.pan_re.find_iter(line) {
+                let raw = m.as_str();
+                let has_sep = raw.contains('-') || raw.contains(' ');
+                if !has_card_ctx && !has_sep {
+                    continue;
+                }
+                let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
                 if !(13..=19).contains(&digits.len()) || !passes_luhn(&digits) {
                     continue;
                 }
-                // Skip well-known Stripe/PCI test card prefixes like 4242424242424242
-                if digits == "4242424242424242" || digits == "4000000000000002" {
+                // Skip standard Stripe/gateway sandbox test cards
+                if matches!(
+                    digits.as_str(),
+                    "4242424242424242"
+                        | "4000000000000002"
+                        | "5200828282828210"
+                        | "5105105105105100"
+                ) {
                     continue;
                 }
                 let masked_line = mask_secret_in_line(line, m.start(), m.end());

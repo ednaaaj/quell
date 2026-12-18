@@ -16,10 +16,13 @@ pub fn detect_duplicates(files: &[ScannedFile], min_lines: usize) -> (Vec<Duplic
     )
     .expect("valid function detection regex");
 
-    // Normalize non-trivial lines per file
+    // Normalize non-trivial lines per file (skip non-code data/test/story/mock files for accurate CPD)
     let normalized: Vec<Vec<NormLine>> = files
         .iter()
         .map(|f| {
+            if !is_cpd_source_file(&f.rel_path) {
+                return Vec::new();
+            }
             f.content
                 .lines()
                 .enumerate()
@@ -124,7 +127,30 @@ pub fn detect_duplicates(files: &[ScannedFile], min_lines: usize) -> (Vec<Duplic
     }
 
     blocks.sort_by(|a, b| b.lines.cmp(&a.lines).then_with(|| a.file_a.cmp(&b.file_a)));
+    // Keep top 200 largest duplicate blocks so HTML/JSON stays lean on 10k+ file monorepos
+    blocks.truncate(200);
     (blocks, dup_line_set.len())
+}
+
+fn is_cpd_source_file(rel_path: &str) -> bool {
+    let lower = rel_path.to_ascii_lowercase();
+    if lower.contains("__tests__")
+        || lower.contains("__mocks__")
+        || lower.contains("/mocks/")
+        || lower.ends_with(".test.ts")
+        || lower.ends_with(".test.tsx")
+        || lower.ends_with(".test.js")
+        || lower.ends_with(".spec.ts")
+        || lower.ends_with(".spec.tsx")
+        || lower.ends_with(".stories.ts")
+        || lower.ends_with(".stories.tsx")
+    {
+        return false;
+    }
+    matches!(
+        lower.rsplit('.').next(),
+        Some("ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "py" | "go" | "rs" | "java" | "kt" | "php")
+    )
 }
 
 fn extract_source_lines(content: &str, start_line: usize, end_line: usize) -> Vec<CodeLine> {
