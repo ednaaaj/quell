@@ -1,0 +1,31 @@
+[package]
+name = "quell"
+version = "0.1.0"
+edition = "2021"
+description = "Fast, local-first code quality, secret leakage, and static analysis CLI with standalone HTML reports"
+license = "MIT"
+
+[[bin]]
+name = "quell"
+path = "src/main.rs"
+
+[dependencies]
+aho-corasick = "1"
+clap = { version = "4", features = ["derive"] }
+ignore = "0.4"
+oxc_allocator = "0.163"
+oxc_ast = "0.163"
+oxc_ast_visit = "0.163"
+oxc_parser = "0.163"
+oxc_span = "0.163"
+oxc_syntax = "0.163"
+rayon = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3

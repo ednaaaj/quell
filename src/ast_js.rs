@@ -1,0 +1,1016 @@
+use crate::config::QuellConfig;
+use crate::model::{build_code_context, default_effort_mins, Category, FileMetrics, Finding, Severity};
+use crate::walker::ScannedFile;
+use oxc_allocator::Allocator;
+use oxc_ast::ast::*;
+use oxc_ast_visit::{walk, Visit};
+use oxc_parser::Parser;
+use oxc_span::{GetSpan, SourceType};
+use oxc_syntax::scope::ScopeFlags;
+
+const SENSITIVE_NAMES: &[&str] = &[
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "apikey",
+    "api_key",
+    "privatekey",
+    "private_key",
+    "authorization",
+    "creditcard",
+    "credit_card",
+    "cardnumber",
+    "card_number",
+    "cvv",
+    "cvc",
+    "pan",
+    "ssn",
+    "clientsecret",
+    "client_secret",
+    "webhooksecret",
+    "webhook_secret",
+];
+
+const TIMING_SAFE_NAMES: &[&str] = &[
+    "signature",
+    "hmac",
+    "digest",
+    "webhooksecret",
+    "webhook_secret",
+    "apikey",
+    "api_key",
+];
+
+const SQL_PREFIXES: &[&str] = &["select ", "insert ", "update ", "delete ", "drop "];
+
+pub fn is_js_ts_file(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".js")
+        || lower.ends_with(".jsx")
+        || lower.ends_with(".ts")
+        || lower.ends_with(".tsx")
+        || lower.ends_with(".mjs")
+        || lower.ends_with(".cjs")
+        || lower.ends_with(".mts")
+        || lower.ends_with(".cts")
+}
+
+pub fn analyze_js_ts(file: &ScannedFile, config: &QuellConfig) -> (Vec<Finding>, FileMetrics) {
+    let line_starts = compute_line_starts(&file.content);
+    let total_lines = line_starts.len();
+    let code_lines = file
+        .content
+        .lines()
+        .filter(|l| {
+            let t = l.trim();
+            !t.is_empty() && !t.starts_with("//")
+        })
+        .count();
+
+    let source_type = SourceType::from_path(&file.abs_path).unwrap_or_default();
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, &file.content, source_type).parse();
+
+    let mut analyzer = JsAnalyzer {
+        file,
+        config,
+        line_starts: &line_starts,
+        findings: Vec::new(),
+        function_count: 0,
+        max_complexity: 0,
+        fn_stack: Vec::new(),
+        nesting: 0,
+        add_listener_offsets: Vec::new(),
+        has_remove_listener: false,
+        set_interval_offsets: Vec::new(),
+        has_clear_interval: false,
+    };
+
+    analyzer.visit_program(&parsed.program);
+    analyzer.finalize_resource_leaks();
+
+    let metrics = FileMetrics {
+        path: file.rel_path.clone(),
+        lines: total_lines,
+        code_lines,
+        functions: analyzer.function_count,
+        max_complexity: analyzer.max_complexity,
+        issues: analyzer.findings.len(),
+    };
+
+    (analyzer.findings, metrics)
+}
+
+struct FnFrame {
+    name: String,
+    start_line: usize,
+    end_line: usize,
+    complexity: usize,
+    max_nesting: usize,
+    base_nesting: usize,
+}
+
+struct JsAnalyzer<'a> {
+    file: &'a ScannedFile,
+    config: &'a QuellConfig,
+    line_starts: &'a [usize],
+    findings: Vec<Finding>,
+    function_count: usize,
+    max_complexity: usize,
+    fn_stack: Vec<FnFrame>,
+    nesting: usize,
+    add_listener_offsets: Vec<u32>,
+    has_remove_listener: bool,
+    set_interval_offsets: Vec<u32>,
+    has_clear_interval: bool,
+}
+
+impl<'a> JsAnalyzer<'a> {
+    fn offset_to_line_col(&self, offset: u32) -> (usize, usize) {
+        let off = offset as usize;
+        let idx = match self.line_starts.binary_search(&off) {
+            Ok(i) => i,
+            Err(i) => i.saturating_sub(1),
+        };
+        let line = idx + 1;
+        let col = off.saturating_sub(self.line_starts[idx]) + 1;
+        (line, col)
+    }
+
+    fn line_text(&self, line: usize) -> String {
+        self.file
+            .content
+            .lines()
+            .nth(line.saturating_sub(1))
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(140)
+            .collect()
+    }
+
+    fn is_ignored(&self, line: usize) -> bool {
+        self.file
+            .content
+            .lines()
+            .nth(line.saturating_sub(1))
+            .map(|l| l.contains("quell-ignore"))
+            .unwrap_or(false)
+    }
+
+    fn push_finding(
+        &mut self,
+        rule_id: &str,
+        title: &str,
+        message: String,
+        severity: Severity,
+        category: Category,
+        offset: u32,
+        suggestion: &str,
+    ) {
+        let (line, col) = self.offset_to_line_col(offset);
+        if self.is_ignored(line) {
+            return;
+        }
+        self.findings.push(Finding {
+            rule_id: rule_id.to_string(),
+            title: title.to_string(),
+            message,
+            severity,
+            category,
+            file: self.file.rel_path.clone(),
+            line,
+            column: col,
+            snippet: self.line_text(line),
+            code_context: build_code_context(&self.file.content, line, None),
+            effort_mins: default_effort_mins(severity, category),
+            suggestion: suggestion.to_string(),
+        });
+    }
+
+    fn inc_complexity(&mut self) {
+        if let Some(frame) = self.fn_stack.last_mut() {
+            frame.complexity += 1;
+        }
+    }
+
+    fn enter_nesting(&mut self) {
+        self.nesting += 1;
+        if let Some(frame) = self.fn_stack.last_mut() {
+            let rel = self.nesting.saturating_sub(frame.base_nesting);
+            if rel > frame.max_nesting {
+                frame.max_nesting = rel;
+            }
+        }
+    }
+
+    fn exit_nesting(&mut self) {
+        self.nesting = self.nesting.saturating_sub(1);
+    }
+
+    fn enter_function(&mut self, name: String, start: u32, end: u32) {
+        self.function_count += 1;
+        let (start_line, _) = self.offset_to_line_col(start);
+        let (end_line, _) = self.offset_to_line_col(end);
+        self.fn_stack.push(FnFrame {
+            name,
+            start_line,
+            end_line,
+            complexity: 1,
+            max_nesting: 0,
+            base_nesting: self.nesting,
+        });
+    }
+
+    fn finalize_resource_leaks(&mut self) {
+        if !self.has_remove_listener {
+            let offsets: Vec<u32> = self.add_listener_offsets.drain(..).collect();
+            for offset in offsets {
+                self.push_finding(
+                    "JS006",
+                    "Potential Event Listener Leak",
+                    "`addEventListener()` called without a matching `removeEventListener()` in this file."
+                        .to_string(),
+                    Severity::Medium,
+                    Category::ResourceLeak,
+                    offset,
+                    "Clean up listeners with `removeEventListener()` or pass `{ once: true }` / an `AbortController` signal.",
+                );
+            }
+        }
+        if !self.has_clear_interval {
+            let offsets: Vec<u32> = self.set_interval_offsets.drain(..).collect();
+            for offset in offsets {
+                self.push_finding(
+                    "JS006",
+                    "Potential Timer Leak (setInterval)",
+                    "`setInterval()` called without a matching `clearInterval()` in this file."
+                        .to_string(),
+                    Severity::Medium,
+                    Category::ResourceLeak,
+                    offset,
+                    "Store the timer ID and call `clearInterval()` on unmount or shutdown.",
+                );
+            }
+        }
+    }
+
+    fn exit_function(&mut self, start_offset: u32) {
+        let Some(frame) = self.fn_stack.pop() else {
+            return;
+        };
+        if frame.complexity > self.max_complexity {
+            self.max_complexity = frame.complexity;
+        }
+        let fn_lines = frame.end_line.saturating_sub(frame.start_line) + 1;
+
+        if frame.complexity > self.config.max_complexity {
+            self.push_finding(
+                "JS101",
+                "High Cyclomatic Complexity",
+                format!(
+                    "Function `{}` has cyclomatic complexity {} (max {}).",
+                    frame.name, frame.complexity, self.config.max_complexity
+                ),
+                Severity::Medium,
+                Category::Complexity,
+                start_offset,
+                "Split complex branching into smaller, single-purpose helper functions.",
+            );
+        }
+
+        if fn_lines > self.config.max_function_lines {
+            self.push_finding(
+                "JS102",
+                "Oversized Function",
+                format!(
+                    "Function `{}` is {} lines long (max {}).",
+                    frame.name, fn_lines, self.config.max_function_lines
+                ),
+                Severity::Low,
+                Category::Complexity,
+                start_offset,
+                "Extract cohesive sub-tasks into smaller functions for readability.",
+            );
+        }
+
+        if frame.max_nesting > self.config.max_nesting {
+            self.push_finding(
+                "JS103",
+                "Deep Control-Flow Nesting",
+                format!(
+                    "Function `{}` reaches nesting depth {} (max {}).",
+                    frame.name, frame.max_nesting, self.config.max_nesting
+                ),
+                Severity::Medium,
+                Category::Complexity,
+                start_offset,
+                "Use early returns / guard clauses to flatten nested control flow.",
+            );
+        }
+    }
+}
+
+impl<'a> Visit<'a> for JsAnalyzer<'_> {
+    fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
+        let name = it
+            .id
+            .as_ref()
+            .map(|id| id.name.as_str().to_string())
+            .unwrap_or_else(|| "<anonymous>".to_string());
+        if it.params.items.len() > 6 {
+            self.push_finding(
+                "JS106",
+                "Too Many Parameters",
+                format!(
+                    "Function `{name}` takes {} parameters (max 6).",
+                    it.params.items.len()
+                ),
+                Severity::Low,
+                Category::Smell,
+                it.span.start,
+                "Group related parameters into an options object.",
+            );
+        }
+        self.enter_function(name, it.span.start, it.span.end);
+        walk::walk_function(self, it, flags);
+        self.exit_function(it.span.start);
+    }
+
+    fn visit_arrow_function_expression(&mut self, it: &ArrowFunctionExpression<'a>) {
+        if it.params.items.len() > 6 {
+            self.push_finding(
+                "JS106",
+                "Too Many Parameters",
+                format!("Arrow function takes {} parameters (max 6).", it.params.items.len()),
+                Severity::Low,
+                Category::Smell,
+                it.span.start,
+                "Group related parameters into an options object.",
+            );
+        }
+        self.enter_function("<arrow>".to_string(), it.span.start, it.span.end);
+        walk::walk_arrow_function_expression(self, it);
+        self.exit_function(it.span.start);
+    }
+
+    fn visit_variable_declaration(&mut self, it: &VariableDeclaration<'a>) {
+        if it.kind == VariableDeclarationKind::Var {
+            self.push_finding(
+                "JS107",
+                "Legacy `var` Declaration",
+                "`var` is function-scoped and prone to hoisting bugs.".to_string(),
+                Severity::Low,
+                Category::Smell,
+                it.span.start,
+                "Use `const` (preferred) or `let` instead of `var`.",
+            );
+        }
+        walk::walk_variable_declaration(self, it);
+    }
+
+    fn visit_binary_expression(&mut self, it: &BinaryExpression<'a>) {
+        if matches!(
+            it.operator,
+            BinaryOperator::Equality
+                | BinaryOperator::Inequality
+                | BinaryOperator::StrictEquality
+                | BinaryOperator::StrictInequality
+        ) {
+            // JS016: Non-timing-safe secret/webhook signature comparison (PCI-DSS / OWASP)
+            let is_timing_sensitive = |e: &Expression<'_>| {
+                find_expr_ident_name(e)
+                    .map(|n| {
+                        let lower = n.to_ascii_lowercase();
+                        TIMING_SAFE_NAMES.iter().any(|t| lower.contains(t))
+                    })
+                    .unwrap_or(false)
+            };
+            let is_nullish = |e: &Expression<'_>| {
+                matches!(e, Expression::NullLiteral(_))
+                    || matches!(e, Expression::Identifier(id) if id.name.as_str() == "undefined")
+            };
+            if (is_timing_sensitive(&it.left) || is_timing_sensitive(&it.right))
+                && !is_nullish(&it.left)
+                && !is_nullish(&it.right)
+            {
+                self.push_finding(
+                    "JS016",
+                    "Non-Timing-Safe Signature Comparison",
+                    "Comparing webhook signatures or HMAC digests with `==`/`===` leaks timing side-channels."
+                        .to_string(),
+                    Severity::High,
+                    Category::Security,
+                    it.span.start,
+                    "Use `crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))` for constant-time comparison.",
+                );
+            } else if matches!(
+                it.operator,
+                BinaryOperator::Equality | BinaryOperator::Inequality
+            ) && !is_nullish(&it.left)
+                && !is_nullish(&it.right)
+            {
+                self.push_finding(
+                    "JS108",
+                    "Loose Equality Operator",
+                    "Use strict equality (`===` / `!==`) instead of `==` / `!=`.".to_string(),
+                    Severity::Medium,
+                    Category::Smell,
+                    it.span.start,
+                    "Replace `==`/`!=` with `===`/`!==` to avoid implicit type coercion bugs.",
+                );
+            }
+        }
+        walk::walk_binary_expression(self, it);
+    }
+
+    fn visit_ts_any_keyword(&mut self, it: &TSAnyKeyword) {
+        self.push_finding(
+            "JS109",
+            "Unsafe TypeScript `any`",
+            "Using `any` disables TypeScript type safety.".to_string(),
+            Severity::Low,
+            Category::Smell,
+            it.span.start,
+            "Use `unknown`, generics, or a concrete interface instead of `any`.",
+        );
+    }
+
+    fn visit_object_property(&mut self, it: &ObjectProperty<'a>) {
+        if let PropertyKey::StaticIdentifier(key) = &it.key {
+            let key_name = key.name.as_str();
+            if let Expression::BooleanLiteral(b) = &it.value {
+                if !b.value {
+                    if key_name == "rejectUnauthorized" {
+                        self.push_finding(
+                            "JS010",
+                            "TLS Verification Disabled (rejectUnauthorized: false)",
+                            "`rejectUnauthorized: false` allows MITM attacks by accepting any TLS cert."
+                                .to_string(),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Remove `rejectUnauthorized: false` or provide a trusted CA certificate.",
+                        );
+                    } else if key_name == "httpOnly" || key_name == "secure" {
+                        self.push_finding(
+                            "JS017",
+                            "Insecure Cookie Flag",
+                            format!("Setting `{key_name}: false` weakens session/auth cookie protection (OWASP A07)."),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Set `httpOnly: true`, `secure: true`, and `sameSite: 'lax'` or `'strict'`.",
+                        );
+                    }
+                }
+            }
+        }
+        walk::walk_object_property(self, it);
+    }
+
+    fn visit_if_statement(&mut self, it: &IfStatement<'a>) {
+        self.inc_complexity();
+        self.enter_nesting();
+        walk::walk_if_statement(self, it);
+        self.exit_nesting();
+    }
+
+    fn visit_for_statement(&mut self, it: &ForStatement<'a>) {
+        self.inc_complexity();
+        self.enter_nesting();
+        walk::walk_for_statement(self, it);
+        self.exit_nesting();
+    }
+
+    fn visit_for_in_statement(&mut self, it: &ForInStatement<'a>) {
+        self.inc_complexity();
+        self.enter_nesting();
+        walk::walk_for_in_statement(self, it);
+        self.exit_nesting();
+    }
+
+    fn visit_for_of_statement(&mut self, it: &ForOfStatement<'a>) {
+        self.inc_complexity();
+        self.enter_nesting();
+        walk::walk_for_of_statement(self, it);
+        self.exit_nesting();
+    }
+
+    fn visit_while_statement(&mut self, it: &WhileStatement<'a>) {
+        self.inc_complexity();
+        self.enter_nesting();
+        walk::walk_while_statement(self, it);
+        self.exit_nesting();
+    }
+
+    fn visit_do_while_statement(&mut self, it: &DoWhileStatement<'a>) {
+        self.inc_complexity();
+        self.enter_nesting();
+        walk::walk_do_while_statement(self, it);
+        self.exit_nesting();
+    }
+
+    fn visit_switch_case(&mut self, it: &SwitchCase<'a>) {
+        if it.test.is_some() {
+            self.inc_complexity();
+        }
+        walk::walk_switch_case(self, it);
+    }
+
+    fn visit_conditional_expression(&mut self, it: &ConditionalExpression<'a>) {
+        self.inc_complexity();
+        walk::walk_conditional_expression(self, it);
+    }
+
+    fn visit_logical_expression(&mut self, it: &LogicalExpression<'a>) {
+        self.inc_complexity();
+        walk::walk_logical_expression(self, it);
+    }
+
+    fn visit_catch_clause(&mut self, it: &CatchClause<'a>) {
+        self.inc_complexity();
+        if it.body.body.is_empty() {
+            self.push_finding(
+                "JS104",
+                "Empty Catch Block",
+                "Empty catch block silently swallows errors.".to_string(),
+                Severity::Medium,
+                Category::Smell,
+                it.span.start,
+                "Log, rethrow, or handle the error explicitly.",
+            );
+        }
+        walk::walk_catch_clause(self, it);
+    }
+
+    fn visit_debugger_statement(&mut self, it: &DebuggerStatement) {
+        self.push_finding(
+            "JS105",
+            "Debugger Statement",
+            "Leftover `debugger` statement found.".to_string(),
+            Severity::Low,
+            Category::Smell,
+            it.span.start,
+            "Remove `debugger` before committing.",
+        );
+    }
+
+    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+        // JS001: eval(...) + JS006: setInterval/clearInterval
+        if let Expression::Identifier(id) = &it.callee {
+            match id.name.as_str() {
+                "eval" => {
+                    self.push_finding(
+                        "JS001",
+                        "Dynamic Code Execution (eval)",
+                        "Use of `eval()` allows arbitrary code execution.".to_string(),
+                        Severity::High,
+                        Category::Security,
+                        it.span.start,
+                        "Replace `eval()` with JSON.parse or safe data-driven logic.",
+                    );
+                }
+                "setInterval" => self.set_interval_offsets.push(it.span.start),
+                "clearInterval" => self.has_clear_interval = true,
+                "exec" | "execSync" => {
+                    if let Some(Expression::TemplateLiteral(tpl)) =
+                        it.arguments.first().and_then(|a| a.as_expression())
+                    {
+                        if !tpl.expressions.is_empty() {
+                            self.push_finding(
+                                "JS011",
+                                "Command Injection Risk (exec)",
+                                format!("Interpolating variables into `{}` risks OS command injection.", id.name.as_str()),
+                                Severity::High,
+                                Category::Security,
+                                it.span.start,
+                                "Use `execFile`/`spawn` with an argument array instead of shell interpolation.",
+                            );
+                        }
+                    }
+                }
+                "useEffect" => {
+                    if let Some(Expression::ArrowFunctionExpression(cb)) =
+                        it.arguments.first().and_then(|a| a.as_expression())
+                    {
+                        if let ArrowFunctionBody::FunctionBody(body) = &cb.body {
+                            if effect_needs_cleanup(&body.statements) {
+                                self.push_finding(
+                                    "JS014",
+                                    "React useEffect Missing Cleanup",
+                                    "`useEffect` registers a listener/timer/subscription without returning a cleanup function."
+                                        .to_string(),
+                                    Severity::Medium,
+                                    Category::ResourceLeak,
+                                    it.span.start,
+                                    "Return a cleanup function `() => { ... }` to unsubscribe or clear timers on unmount.",
+                                );
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // Member calls: console.log(...), document.write(...), addEventListener, localStorage, res.send(err.stack)
+        if let Expression::StaticMemberExpression(mem) = &it.callee {
+            let prop = mem.property.name.as_str();
+            if prop == "addEventListener" {
+                self.add_listener_offsets.push(it.span.start);
+            } else if prop == "removeEventListener" {
+                self.has_remove_listener = true;
+            } else if prop == "setInterval" {
+                self.set_interval_offsets.push(it.span.start);
+            } else if prop == "clearInterval" {
+                self.has_clear_interval = true;
+            } else if prop == "createHash" {
+                if let Some(Expression::StringLiteral(alg)) =
+                    it.arguments.first().and_then(|a| a.as_expression())
+                {
+                    if let Some(val) = alg.value.as_str() {
+                        if matches!(val.to_ascii_lowercase().as_str(), "md5" | "sha1" | "sha-1") {
+                            self.push_finding(
+                                "JS009",
+                                "Weak Cryptographic Hash",
+                                format!("`createHash('{val}')` uses a cryptographically broken algorithm."),
+                                Severity::High,
+                                Category::Security,
+                                it.span.start,
+                                "Use `sha256` or `sha512` (or `scrypt`/`argon2` for passwords).",
+                            );
+                        }
+                    }
+                }
+            } else if matches!(prop, "exec" | "execSync") {
+                if let Some(Expression::TemplateLiteral(tpl)) =
+                    it.arguments.first().and_then(|a| a.as_expression())
+                {
+                    if !tpl.expressions.is_empty() {
+                        self.push_finding(
+                            "JS011",
+                            "Command Injection Risk (exec)",
+                            format!("Interpolating variables into `.{prop}()` risks OS command injection."),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Use `execFile`/`spawn` with an argument array instead of shell interpolation.",
+                        );
+                    }
+                }
+            }
+
+            // JS008: Leaking error stack trace in HTTP response (res.send(err.stack) / res.json(err.stack))
+            if matches!(prop, "send" | "json" | "end") {
+                for arg in &it.arguments {
+                    if let Some(Expression::StaticMemberExpression(arg_mem)) = arg.as_expression() {
+                        if arg_mem.property.name.as_str() == "stack" {
+                            self.push_finding(
+                                "JS008",
+                                "Stack Trace Leaked in Response",
+                                format!("Sending `.stack` via `.{prop}()` exposes internal server paths and code."),
+                                Severity::High,
+                                Category::DataLeak,
+                                arg_mem.span.start,
+                                "Log stack traces server-side only and return a generic error message to clients.",
+                            );
+                        }
+                    }
+                }
+            }
+
+            if let Expression::Identifier(obj) = &mem.object {
+                let obj_name = obj.name.as_str();
+                if obj_name == "document" && (prop == "write" || prop == "writeln") {
+                    self.push_finding(
+                        "JS002",
+                        "DOM XSS Sink (document.write)",
+                        format!("`document.{prop}()` can inject unescaped HTML/scripts."),
+                        Severity::High,
+                        Category::Security,
+                        it.span.start,
+                        "Use safe DOM APIs (textContent / createElement) instead.",
+                    );
+                }
+
+                // JS007: Storing sensitive data in localStorage / sessionStorage
+                if matches!(obj_name, "localStorage" | "sessionStorage") && prop == "setItem" {
+                    let sensitive_key = it.arguments.first().and_then(|a| a.as_expression()).and_then(|e| {
+                        if let Expression::StringLiteral(s) = e {
+                            s.value.as_str().filter(|v| is_sensitive_name(v)).map(|v| v.to_string())
+                        } else {
+                            find_sensitive_expr_name(e)
+                        }
+                    });
+                    let sensitive_val = it
+                        .arguments
+                        .get(1)
+                        .and_then(|a| a.as_expression())
+                        .and_then(find_sensitive_expr_name);
+                    if let Some(name) = sensitive_key.or(sensitive_val) {
+                        self.push_finding(
+                            "JS007",
+                            "Sensitive Data in Browser Storage",
+                            format!("Storing `{name}` in `{obj_name}` exposes it to XSS attacks."),
+                            Severity::High,
+                            Category::DataLeak,
+                            it.span.start,
+                            "Store auth tokens in HttpOnly, Secure, SameSite cookies instead of Web Storage.",
+                        );
+                    }
+                }
+
+                // JS003: Sensitive data logged via console.*
+                if obj_name == "console"
+                    && matches!(prop, "log" | "info" | "debug" | "warn" | "error" | "dir")
+                {
+                    for arg in &it.arguments {
+                        if let Some(expr) = arg.as_expression() {
+                            if let Some(name) = find_sensitive_expr_name(expr) {
+                                self.push_finding(
+                                    "JS003",
+                                    "Sensitive Data Logged",
+                                    format!(
+                                        "Logging potentially sensitive identifier `{name}` via `console.{prop}()`."
+                                    ),
+                                    Severity::High,
+                                    Category::DataLeak,
+                                    expr.span().start,
+                                    "Remove sensitive values from logs or redact/mask them before logging.",
+                                );
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        walk::walk_call_expression(self, it);
+    }
+
+    fn visit_new_expression(&mut self, it: &NewExpression<'a>) {
+        if let Expression::Identifier(id) = &it.callee {
+            if id.name.as_str() == "Function" {
+                self.push_finding(
+                    "JS001",
+                    "Dynamic Code Execution (new Function)",
+                    "`new Function()` compiles strings as executable code.".to_string(),
+                    Severity::High,
+                    Category::Security,
+                    it.span.start,
+                    "Avoid dynamic code generation; use explicit functions.",
+                );
+            }
+        }
+        walk::walk_new_expression(self, it);
+    }
+
+    fn visit_assignment_expression(&mut self, it: &AssignmentExpression<'a>) {
+        if let AssignmentTarget::StaticMemberExpression(mem) = &it.left {
+            let prop = mem.property.name.as_str();
+            if prop == "innerHTML" || prop == "outerHTML" {
+                self.push_finding(
+                    "JS002",
+                    "DOM XSS Sink (innerHTML)",
+                    format!("Assigning to `.{prop}` can introduce Cross-Site Scripting (XSS)."),
+                    Severity::High,
+                    Category::Security,
+                    it.span.start,
+                    "Use `.textContent` or sanitize HTML with DOMPurify before rendering.",
+                );
+            }
+        }
+        walk::walk_assignment_expression(self, it);
+    }
+
+    fn visit_jsx_opening_element(&mut self, it: &JSXOpeningElement<'a>) {
+        // JS013: <a target="_blank"> without rel="noopener"
+        if let JSXElementName::Identifier(tag) = &it.name {
+            if tag.name.as_str().eq_ignore_ascii_case("a") {
+                let mut has_blank = false;
+                let mut has_noopener = false;
+                for attr in &it.attributes {
+                    if let JSXAttributeItem::Attribute(a) = attr {
+                        if let JSXAttributeName::Identifier(name) = &a.name {
+                            if name.name.as_str() == "target" {
+                                if let Some(JSXAttributeValue::StringLiteral(s)) = &a.value {
+                                    if s.value.as_str() == Some("_blank") {
+                                        has_blank = true;
+                                    }
+                                }
+                            } else if name.name.as_str() == "rel" {
+                                if let Some(JSXAttributeValue::StringLiteral(s)) = &a.value {
+                                    if s.value
+                                        .as_str()
+                                        .map(|v| v.to_ascii_lowercase().contains("noopener"))
+                                        .unwrap_or(false)
+                                    {
+                                        has_noopener = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if has_blank && !has_noopener {
+                    self.push_finding(
+                        "JS013",
+                        "Unsafe target=\"_blank\" Link",
+                        "`<a target=\"_blank\">` without `rel=\"noopener\"` risks reverse tabnabbing."
+                            .to_string(),
+                        Severity::Medium,
+                        Category::Security,
+                        it.span.start,
+                        "Add `rel=\"noopener noreferrer\"` to external `_blank` links.",
+                    );
+                }
+            }
+        }
+        walk::walk_jsx_opening_element(self, it);
+    }
+
+    fn visit_jsx_attribute(&mut self, it: &JSXAttribute<'a>) {
+        if let JSXAttributeName::Identifier(id) = &it.name {
+            let attr_name = id.name.as_str();
+            if attr_name == "dangerouslySetInnerHTML" {
+                self.push_finding(
+                    "JS002",
+                    "React XSS Sink (dangerouslySetInnerHTML)",
+                    "`dangerouslySetInnerHTML` bypasses React XSS escaping.".to_string(),
+                    Severity::High,
+                    Category::Security,
+                    it.span.start,
+                    "Render structured JSX or sanitize with DOMPurify first.",
+                );
+            } else if attr_name == "key" {
+                // JS015: key={index} / key={idx} / key={i}
+                if let Some(JSXAttributeValue::ExpressionContainer(ec)) = &it.value {
+                    if let Some(Expression::Identifier(val_id)) = ec.expression.as_expression() {
+                        if matches!(val_id.name.as_str(), "index" | "idx" | "i") {
+                            self.push_finding(
+                                "JS015",
+                                "Array Index Used as React Key",
+                                format!("Using array index `{}` as React `key` causes state/re-render bugs on list reorder.", val_id.name.as_str()),
+                                Severity::Medium,
+                                Category::Smell,
+                                it.span.start,
+                                "Use a stable unique ID from the item (e.g. `item.id`).",
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        walk::walk_jsx_attribute(self, it);
+    }
+
+    fn visit_template_literal(&mut self, it: &TemplateLiteral<'a>) {
+        if !it.expressions.is_empty() {
+            if let Some(first) = it.quasis.first() {
+                let raw = first.value.raw.as_str().trim_start().to_ascii_lowercase();
+                if SQL_PREFIXES.iter().any(|p| raw.starts_with(p)) {
+                    self.push_finding(
+                        "JS004",
+                        "SQL Query String Interpolation",
+                        "Interpolating values into a SQL template literal risks SQL injection."
+                            .to_string(),
+                        Severity::High,
+                        Category::Security,
+                        it.span.start,
+                        "Use parameterized queries / prepared statements instead of `${}`.",
+                    );
+                }
+            }
+        }
+        walk::walk_template_literal(self, it);
+    }
+
+    fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
+        let Some(val) = it.value.as_str() else {
+            return;
+        };
+        if val.starts_with("http://")
+            && !val.starts_with("http://localhost")
+            && !val.starts_with("http://127.0.0.1")
+            && !val.starts_with("http://0.0.0.0")
+            && !val.starts_with("http://www.w3.org/")
+        {
+            self.push_finding(
+                "JS005",
+                "Insecure HTTP URL",
+                format!("Plaintext HTTP URL detected: `{}`.", val.chars().take(60).collect::<String>()),
+                Severity::Medium,
+                Category::Security,
+                it.span.start,
+                "Use `https://` to protect data in transit.",
+            );
+        }
+    }
+}
+
+fn effect_needs_cleanup(statements: &[Statement<'_>]) -> bool {
+    let mut has_return = false;
+    let mut registers_resource = false;
+
+    for stmt in statements {
+        if matches!(stmt, Statement::ReturnStatement(r) if r.argument.is_some()) {
+            has_return = true;
+        }
+        if let Statement::ExpressionStatement(es) = stmt {
+            if expr_registers_resource(&es.expression) {
+                registers_resource = true;
+            }
+        } else if let Statement::VariableDeclaration(vd) = stmt {
+            for decl in &vd.declarations {
+                if let Some(init) = &decl.init {
+                    if expr_registers_resource(init) {
+                        registers_resource = true;
+                    }
+                }
+            }
+        }
+    }
+
+    registers_resource && !has_return
+}
+
+fn expr_registers_resource(expr: &Expression<'_>) -> bool {
+    if let Expression::CallExpression(call) = expr {
+        match &call.callee {
+            Expression::Identifier(id) => id.name.as_str() == "setInterval",
+            Expression::StaticMemberExpression(mem) => matches!(
+                mem.property.name.as_str(),
+                "addEventListener" | "setInterval" | "subscribe"
+            ),
+            _ => false,
+        }
+    } else {
+        false
+    }
+}
+
+fn find_expr_ident_name(expr: &Expression<'_>) -> Option<String> {
+    match expr {
+        Expression::Identifier(id) => Some(id.name.as_str().to_string()),
+        Expression::StaticMemberExpression(mem) => Some(mem.property.name.as_str().to_string()),
+        _ => None,
+    }
+}
+
+fn find_sensitive_expr_name(expr: &Expression<'_>) -> Option<String> {
+    match expr {
+        Expression::Identifier(id) => {
+            let name = id.name.as_str();
+            if is_sensitive_name(name) {
+                Some(name.to_string())
+            } else {
+                None
+            }
+        }
+        Expression::StaticMemberExpression(mem) => {
+            let prop = mem.property.name.as_str();
+            if is_sensitive_name(prop) {
+                Some(prop.to_string())
+            } else {
+                find_sensitive_expr_name(&mem.object)
+            }
+        }
+        Expression::TemplateLiteral(tpl) => {
+            for e in &tpl.expressions {
+                if let Some(found) = find_sensitive_expr_name(e) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        Expression::ObjectExpression(obj) => {
+            for prop in &obj.properties {
+                if let ObjectPropertyKind::ObjectProperty(p) = prop {
+                    if let Some(found) = find_sensitive_expr_name(&p.value) {
+                        return Some(found);
+                    }
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn is_sensitive_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SENSITIVE_NAMES.iter().any(|s| lower.contains(s))
+}
+
+fn compute_line_starts(content: &str) -> Vec<usize> {
+    let mut starts = vec![0usize];
+    for (idx, b) in content.bytes().enumerate() {
+        if b == b'\n' {
+            starts.push(idx + 1);
+        }
+    }
+    starts
+}

@@ -1,0 +1,7 @@
+/target
+/node_modules
+/dist-ts
+quell-report/
+.quell-report/
+*.sarif.json
+.DS_Store

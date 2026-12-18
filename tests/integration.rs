@@ -1,0 +1,415 @@
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn make_temp_dir(label: &str) -> PathBuf {
+    let id = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("quell_test_{label}_{}_{id}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp test dir");
+    dir
+}
+
+fn run_quell_json(dir: &PathBuf, extra_args: &[&str]) -> (i32, Value) {
+    let bin = env!("CARGO_BIN_EXE_quell");
+    let mut cmd = Command::new(bin);
+    cmd.arg(dir).arg("--json").arg("--no-html");
+    for a in extra_args {
+        cmd.arg(a);
+    }
+    let out = cmd.output().expect("execute quell binary");
+    let code = out.status.code().unwrap_or(-1);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let json: Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("invalid JSON output: {e}\nstdout: {stdout}\nstderr: {stderr}"));
+    (code, json)
+}
+
+fn rule_ids(report: &Value) -> Vec<String> {
+    report["findings"]
+        .as_array()
+        .expect("findings array")
+        .iter()
+        .map(|f| f["rule_id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn test_secrets_detection_masking_and_placeholders() {
+    let dir = make_temp_dir("secrets");
+    // Construct synthetic non-real secret shapes so static repo scanners don't trip on literals
+    let gh = format!("ghp_{}", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8");
+    let gl = format!("glpat-{}", "Xy9zAb8cDe7fGh6iJk5lMn4o");
+    let npm = format!("npm_{}", "9z8y7x6w5v4u3t2s1r0q9p8o7n6m5l4k3j2i");
+    let sg = format!(
+        "SG.{}.{}",
+        "AbCdEfGhIjKlMnOpQrStUv", "9x8y7z6w5v4u3t2s1r0q9p8o7n6m5l4k3j2h1g0f9e8"
+    );
+    let db = "postgres://svc_user:P4ssW0rd_99xZ!@db.internal:5432/prod";
+    let bearer = "Authorization: \"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9_payload_sig99\"";
+
+    let content = format!(
+        r#"
+export const cfg = {{
+  github: "{gh}",
+  gitlab: "{gl}",
+  npm: "{npm}",
+  sendgrid: "{sg}",
+  db: "{db}",
+  auth: '{bearer}',
+  placeholder: "YOUR_API_KEY_EXAMPLE_PLACEHOLDER",
+  repeated: "aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+}};
+"#
+    );
+    fs::write(dir.join("secrets.ts"), content).unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1, "expected quality gate to fail on secrets");
+
+    let ids = rule_ids(&report);
+    for expected in ["SEC002", "SEC009", "SEC011", "SEC012", "SEC014", "SEC021"] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+
+    // Ensure raw secrets are NEVER echoed unmasked in snippets
+    let serialized = serde_json::to_string(&report).unwrap();
+    assert!(!serialized.contains(&gh), "raw GitHub token leaked in report!");
+    assert!(!serialized.contains(&gl), "raw GitLab token leaked in report!");
+    assert!(!serialized.contains("P4ssW0rd_99xZ!"), "raw DB password leaked in report!");
+    assert!(!serialized.contains("PLACEHOLDER"), "placeholder should not be flagged!");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_js_ts_ast_security_leaks_and_smells() {
+    let dir = make_temp_dir("jsts");
+    let code_src = r#"
+import crypto from "crypto";
+import { exec } from "child_process";
+
+var legacyFlag = true;
+
+export function badServer(a: any, b: string, c: string, d: string, e: string, f: string, g: string) {
+  const hash = crypto.createHash("md5").update(b).digest("hex");
+  const agentOpts = { rejectUnauthorized: false };
+  exec(`ls ${b}`);
+  console.log("token:", c);
+  localStorage.setItem("access_token", c);
+  window.addEventListener("click", () => {});
+  setInterval(() => {}, 1000);
+  if (b == "admin") {
+    eval(b);
+  }
+  try {
+    (globalThis as any).res.send(new Error("boom").stack);
+  } catch (err) {}
+  return hash + String(agentOpts) + String(legacyFlag) + d + e + f + g;
+}
+"#;
+    fs::write(dir.join("server.ts"), code_src).unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+    let ids = rule_ids(&report);
+    for expected in [
+        "JS001", "JS006", "JS007", "JS008", "JS009", "JS010", "JS011", "JS104", "JS106", "JS107",
+        "JS108", "JS109",
+    ] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_react_tsx_rules_and_clean_effect() {
+    let dir = make_temp_dir("react");
+    let bad_tsx = r#"
+import React, { useEffect } from "react";
+
+export function LeakyCard({ items, html }: { items: string[]; html: string }) {
+  useEffect(() => {
+    window.addEventListener("scroll", () => {});
+  }, []);
+
+  return (
+    <div dangerouslySetInnerHTML={{ __html: html }}>
+      <a href="https://example.com" target="_blank">External</a>
+      {items.map((item, index) => (
+        <span key={index}>{item}</span>
+      ))}
+    </div>
+  );
+}
+"#;
+    let good_tsx = r#"
+import React, { useEffect } from "react";
+
+export function CleanCard({ items }: { items: Array<{ id: string; label: string }> }) {
+  useEffect(() => {
+    const onResize = () => {};
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  return (
+    <div>
+      <a href="https://example.com" target="_blank" rel="noopener noreferrer">Safe</a>
+      {items.map((item) => (
+        <span key={item.id}>{item.label}</span>
+      ))}
+    </div>
+  );
+}
+"#;
+    fs::write(dir.join("LeakyCard.tsx"), bad_tsx).unwrap();
+    fs::write(dir.join("CleanCard.tsx"), good_tsx).unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+
+    let findings = report["findings"].as_array().unwrap();
+    let bad_ids: Vec<&str> = findings
+        .iter()
+        .filter(|f| f["file"].as_str() == Some("LeakyCard.tsx"))
+        .map(|f| f["rule_id"].as_str().unwrap())
+        .collect();
+    for expected in ["JS002", "JS006", "JS013", "JS014", "JS015"] {
+        assert!(bad_ids.contains(&expected), "missing {expected} in LeakyCard.tsx: {bad_ids:?}");
+    }
+
+    let clean_count = findings
+        .iter()
+        .filter(|f| f["file"].as_str() == Some("CleanCard.tsx"))
+        .count();
+    assert_eq!(clean_count, 0, "CleanCard.tsx should have 0 issues, got: {findings:?}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_python_rules_and_safe_loader_not_flagged() {
+    let dir = make_temp_dir("python");
+    let py = r#"
+import hashlib, requests, subprocess, yaml
+
+def bad(raw, user_password):
+    print("pw:", user_password)
+    data = yaml.load(raw)
+    safe = yaml.load(raw, Loader=yaml.SafeLoader)
+    subprocess.run("ls " + str(data), shell=True)
+    requests.get("https://example.com", verify=False)
+    h = hashlib.md5(b"abc").hexdigest()
+    try:
+        eval(raw)
+    except:
+        pass
+    return safe, h
+"#;
+    fs::write(dir.join("app.py"), py).unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+    let ids = rule_ids(&report);
+    for expected in ["PY001", "PY002", "PY003", "PY004", "PY005", "PY006", "PY007"] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+    // PY002 should fire only once (yaml.load(raw)), not on SafeLoader line
+    assert_eq!(ids.iter().filter(|id| *id == "PY002").count(), 1);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_go_rust_java_php_rules() {
+    let dir = make_temp_dir("multilang");
+    fs::write(
+        dir.join("main.go"),
+        r#"package main
+import (
+    "crypto/md5"
+    "crypto/tls"
+    "fmt"
+    "os"
+)
+func main() {
+    _ = md5.New()
+    _ = &tls.Config{InsecureSkipVerify: true}
+    f, _ := os.Open("a.txt")
+    fmt.Println(apiSecretToken, f)
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("lib.rs"),
+        r#"pub fn leak(user_token: &str) {
+    println!("{}", user_token);
+    unsafe { let _ = 1; }
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("App.java"),
+        r#"import java.security.MessageDigest;
+class App {
+    void run(String userInput, String apiKey) throws Exception {
+        MessageDigest.getInstance("MD5");
+        System.out.println(apiKey);
+        stmt.executeQuery("SELECT * FROM t WHERE id=" + userInput);
+        try {} catch (Exception e) { e.printStackTrace(); }
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("index.php"),
+        r#"<?php
+$obj = unserialize($_POST['data']);
+var_dump($obj);
+eval($_GET['cmd']);
+"#,
+    )
+    .unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+    let ids = rule_ids(&report);
+    for expected in [
+        "GO001", "GO002", "GO003", "GO004", "RS001", "RS002", "JV001", "JV002", "JV003", "JV004",
+        "PHP001", "PHP002", "PHP003",
+    ] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_infra_dockerfile_terraform_yaml_and_env() {
+    let dir = make_temp_dir("infra");
+    fs::write(
+        dir.join("Dockerfile"),
+        "FROM node:22\nUSER root\nENV DB_PASSWORD=realprodpass99\nRUN curl -s https://x.test/a.sh | bash\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.tf"),
+        "cidr_blocks = [\"0.0.0.0/0\"]\nstorage_encrypted = false\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("deploy.yaml"),
+        "securityContext:\n  privileged: true\nhostNetwork: true\n",
+    )
+    .unwrap();
+    fs::write(dir.join(".env"), "STRIPE_SECRET=live_real_secret_987654\n").unwrap();
+    fs::write(dir.join(".env.example"), "STRIPE_SECRET=changeme_example_val\n").unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+    let ids = rule_ids(&report);
+    for expected in ["DK001", "DK002", "DK003", "TF001", "TF002", "CFG001", "CFG002", "CFG003"] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+
+    // .env.example must NOT trigger CFG001
+    let env_example_issues = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["file"].as_str() == Some(".env.example"))
+        .count();
+    assert_eq!(env_example_issues, 0, ".env.example should not be flagged");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_payment_gateway_pci_rules() {
+    let dir = make_temp_dir("payment_pci");
+    let whsec = format!("whsec_{}", "9a8b7c6d5e4f3g2h1i0j9k8l7m6n5o4p");
+    let rzp = format!("rzp_live_{}", "AbCdEfGhIjKlMnOpQr");
+    // Luhn-valid Visa-shaped number (non-real synthetic)
+    let pan = "4111-1111-1111-1111";
+    let test_card = "4242-4242-4242-4242";
+    let src = format!(
+        r#"
+export const webhookSecret = "{whsec}";
+export const razorpayKey = "{rzp}";
+export const leakedPan = "{pan}";
+export const stripeSandboxCard = "{test_card}";
+
+export function handleWebhook(req: {{ headers: {{ signature: string }}; body: {{ cvv: string }} }}, expectedSignature: string) {{
+  console.log("card cvv:", req.body.cvv);
+  const cookieOpts = {{ httpOnly: false, secure: false }};
+  if (req.headers.signature === expectedSignature) {{
+    return cookieOpts;
+  }}
+  return null;
+}}
+"#
+    );
+    fs::write(dir.join("webhook.ts"), src).unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+    let ids = rule_ids(&report);
+    for expected in ["SEC023", "SEC024", "SEC025", "JS003", "JS016", "JS017"] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+    // Only the non-4242 PAN should trigger SEC025
+    assert_eq!(ids.iter().filter(|id| *id == "SEC025").count(), 1);
+    let serialized = serde_json::to_string(&report).unwrap();
+    assert!(!serialized.contains(&whsec), "raw whsec leaked!");
+    assert!(!serialized.contains(pan), "raw PAN leaked!");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_clean_repo_passes_and_generates_html_and_sarif() {
+    let dir = make_temp_dir("clean_reports");
+    fs::write(
+        dir.join("math.ts"),
+        "export function sum(a: number, b: number): number {\n  return a + b;\n}\n",
+    )
+    .unwrap();
+
+    let html_path = dir.join("out/index.html");
+    let sarif_path = dir.join("out/report.sarif.json");
+
+    let bin = env!("CARGO_BIN_EXE_quell");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .arg("--html")
+        .arg(&html_path)
+        .arg("--sarif")
+        .arg(&sarif_path)
+        .output()
+        .expect("run quell");
+
+    assert_eq!(out.status.code(), Some(0), "clean repo should pass with exit 0");
+    let html = fs::read_to_string(&html_path).expect("HTML report written");
+    assert!(html.contains("Gate Passed") || html.contains("__QUELL_REPORT_JSON__") == false);
+    assert!(html.contains("\"grade\":\"A\""));
+
+    let sarif_raw = fs::read_to_string(&sarif_path).expect("SARIF written");
+    let sarif: Value = serde_json::from_str(&sarif_raw).expect("valid SARIF JSON");
+    assert_eq!(sarif["version"], "2.1.0");
+    assert_eq!(sarif["runs"][0]["results"].as_array().unwrap().len(), 0);
+
+    let _ = fs::remove_dir_all(&dir);
+}

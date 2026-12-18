@@ -1,0 +1,36 @@
+{
+  "name": "quell",
+  "version": "0.1.0",
+  "description": "Fast, local-first Rust + TypeScript code quality & secret leakage scanner with standalone HTML reports",
+  "type": "module",
+  "bin": {
+    "quell": "./bin/quell.mjs"
+  },
+  "main": "./dist-ts/index.js",
+  "types": "./dist-ts/index.d.ts",
+  "files": [
+    "bin/",
+    "dist-ts/",
+    "native/",
+    "README.md"
+  ],
+  "scripts": {
+    "build:rust": "cargo build --release",
+    "build:ts": "tsc -p tsconfig.json",
+    "build": "npm run build:rust && npm run build:ts",
+    "scan": "node ./bin/quell.mjs"
+  },
+  "keywords": [
+    "static-analysis",
+    "secret-scanner",
+    "code-quality",
+    "quality-gate",
+    "pre-commit",
+    "rust",
+    "typescript"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
