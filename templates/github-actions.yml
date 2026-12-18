@@ -1,0 +1,45 @@
+name: Quell Security & Quality Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  quell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run quell scan
+        env:
+          QUELL_FAIL_ON: high
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            npx -y quell-scan --diff "origin/${{ github.base_ref }}" --html quell-report/index.html --sarif quell.sarif.json
+          else
+            npx -y quell-scan --html quell-report/index.html --sarif quell.sarif.json
+          fi
+
+      - name: Upload SARIF to GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: quell.sarif.json
+
+      - name: Upload HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quell-report
+          path: quell-report/index.html

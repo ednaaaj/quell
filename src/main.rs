@@ -140,11 +140,17 @@ fn run() -> Result<bool, String> {
 
     let mut config = QuellConfig::load(&root, cli.config.as_deref())?;
 
-    // Dynamic CI/env/CLI overrides (like Sonar -D flags, but simpler)
+    // Dynamic CI/env/CLI overrides (compatible with GitHub, GitLab, Jenkins, Bitbucket, CircleCI, Azure)
     if let Some(k) = cli
         .project_key
         .or_else(|| std::env::var("QUELL_PROJECT_KEY").ok())
+        .or_else(|| std::env::var("CI_PROJECT_PATH_SLUG").ok())
         .or_else(|| std::env::var("CI_PROJECT_NAME").ok())
+        .or_else(|| std::env::var("GITHUB_REPOSITORY").ok())
+        .or_else(|| std::env::var("BITBUCKET_REPO_SLUG").ok())
+        .or_else(|| std::env::var("CIRCLE_PROJECT_REPONAME").ok())
+        .or_else(|| std::env::var("BUILD_REPOSITORY_NAME").ok())
+        .or_else(|| std::env::var("JOB_NAME").ok())
     {
         if !k.is_empty() {
             config.project_key = Some(k);

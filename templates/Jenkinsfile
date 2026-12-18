@@ -1,0 +1,27 @@
+pipeline {
+  agent {
+    docker { image 'node:22-alpine' }
+  }
+  environment {
+    QUELL_FAIL_ON = 'high'
+  }
+  stages {
+    stage('Quell Security & Quality Scan') {
+      steps {
+        sh '''
+          if [ -n "$CHANGE_TARGET" ]; then
+            git fetch origin "$CHANGE_TARGET" --depth=50
+            npx -y quell-scan --diff "origin/$CHANGE_TARGET" --html quell-report/index.html --sarif quell.sarif.json
+          else
+            npx -y quell-scan --html quell-report/index.html --sarif quell.sarif.json
+          fi
+        '''
+      }
+    }
+  }
+  post {
+    always {
+      archiveArtifacts artifacts: 'quell-report/index.html,quell.sarif.json', allowEmptyArchive: true
+    }
+  }
+}

@@ -1,0 +1,22 @@
+version: 2.1
+
+jobs:
+  quell_scan:
+    docker:
+      - image: cimg/node:22.0
+    steps:
+      - checkout
+      - run:
+          name: Run quell quality gate
+          command: npx -y quell-scan --fail-on high --html quell-report/index.html --sarif quell.sarif.json
+      - store_artifacts:
+          path: quell-report/index.html
+          destination: quell-report
+      - store_artifacts:
+          path: quell.sarif.json
+          destination: quell-sarif
+
+workflows:
+  quality:
+    jobs:
+      - quell_scan

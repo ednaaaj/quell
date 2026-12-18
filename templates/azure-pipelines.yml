@@ -1,0 +1,30 @@
+trigger:
+  - main
+
+pr:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+    fetchDepth: 50
+
+  - task: NodeTool@0
+    inputs:
+      versionSpec: "22.x"
+
+  - script: |
+      if [ -n "$(System.PullRequest.TargetBranchName)" ]; then
+        npx -y quell-scan --diff "origin/$(System.PullRequest.TargetBranchName)" --fail-on high --html quell-report/index.html --sarif quell.sarif.json
+      else
+        npx -y quell-scan --fail-on high --html quell-report/index.html --sarif quell.sarif.json
+      fi
+    displayName: "Run quell security & quality gate"
+
+  - task: PublishBuildArtifacts@1
+    condition: always()
+    inputs:
+      PathtoPublish: quell-report/index.html
+      ArtifactName: quell-report

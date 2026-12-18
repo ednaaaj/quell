@@ -1,0 +1,22 @@
+image: node:22-alpine
+
+pipelines:
+  pull-requests:
+    '**':
+      - step:
+          name: Quell Security & Quality Gate
+          script:
+            - git fetch origin "$BITBUCKET_PR_DESTINATION_BRANCH" --depth=50
+            - npx -y quell-scan --diff "origin/$BITBUCKET_PR_DESTINATION_BRANCH" --fail-on high --html quell-report/index.html --sarif quell.sarif.json
+          artifacts:
+            - quell-report/index.html
+            - quell.sarif.json
+  branches:
+    main:
+      - step:
+          name: Quell Full Scan
+          script:
+            - npx -y quell-scan --fail-on high --html quell-report/index.html --sarif quell.sarif.json
+          artifacts:
+            - quell-report/index.html
+            - quell.sarif.json

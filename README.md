@@ -74,12 +74,16 @@ quell --staged --fail-on high
 npx quell --staged --fail-on high
 ```
 
-### GitHub Actions CI
+### CI/CD Pipeline Templates (All Major Platforms)
 
-```yaml
-- name: Run quell quality gate
-  run: npx quell --diff origin/main --sarif quell.sarif.json
-```
+`quell` auto-detects project metadata across CI providers (`CI_PROJECT_PATH_SLUG`, `GITHUB_REPOSITORY`, `BITBUCKET_REPO_SLUG`, `CIRCLE_PROJECT_REPONAME`, `BUILD_REPOSITORY_NAME`, `JOB_NAME`) and outputs standard exit codes (`0` pass, `1` gate fail) + HTML + SARIF 2.1.0:
+
+- **GitHub Actions:** [`templates/github-actions.yml`](templates/github-actions.yml)
+- **GitLab CI:** [`templates/gitlab-ci.yml`](templates/gitlab-ci.yml)
+- **Jenkins:** [`templates/Jenkinsfile`](templates/Jenkinsfile)
+- **Bitbucket Pipelines:** [`templates/bitbucket-pipelines.yml`](templates/bitbucket-pipelines.yml)
+- **CircleCI:** [`templates/circleci-config.yml`](templates/circleci-config.yml)
+- **Azure DevOps:** [`templates/azure-pipelines.yml`](templates/azure-pipelines.yml)
 
 ## What `quell` Checks
 
