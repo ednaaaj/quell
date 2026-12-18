@@ -471,6 +471,123 @@ function run($a, $b) {
 }
 
 #[test]
+fn test_cloudflare_and_deep_multilang_security() {
+    let dir = make_temp_dir("cf_deep_sec");
+
+    fs::write(
+        dir.join("client.ts"),
+        r#"
+export function sendAuth(win: Window, jwt: { decode: (t: string) => unknown }, tok: string) {
+  win.postMessage({ tok }, "*");
+  return jwt.decode(tok);
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("server.py"),
+        r#"import random, tempfile
+DEBUG = True
+def handle(cursor, user_id, token_str):
+    cursor.execute(f"SELECT * FROM users WHERE id = {user_id}")
+    tmp = tempfile.mktemp()
+    otp_token = random.randint(1000, 9999)
+    opts = {"verify_signature": False}
+    return tmp, otp_token, opts
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("server.go"),
+        r#"package main
+import ("fmt"; "html/template"; "os"; "os/exec")
+func handle(db any, id string) {
+    _ = exec.Command("sh", "-c", id)
+    db.Query(fmt.Sprintf("SELECT * FROM u WHERE id=%s", id))
+    _ = template.HTML(id)
+    _ = os.Chmod("out.txt", 0777)
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("danger.rs"),
+        r#"use std::process::Command;
+pub fn bad(x: u64, id: &str) {
+    let _: f64 = unsafe { std::mem::transmute(x) };
+    let _ = Command::new("sh").arg("-c").arg(id);
+    let _ = format!("SELECT * FROM users WHERE id = {}", id);
+    let _ = client.danger_accept_invalid_certs(true);
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("Danger.java"),
+        r#"import java.io.*;
+class Danger {
+    void run(InputStream in, String cmd) throws Exception {
+        ObjectInputStream ois = new ObjectInputStream(in);
+        ois.readObject();
+        Runtime.getRuntime().exec(cmd);
+        DocumentBuilderFactory.newInstance();
+        new Random();
+        var v = ALLOW_ALL_HOSTNAME_VERIFIER;
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("danger.php"),
+        r#"<?php
+mysqli_query($conn, "SELECT * FROM u WHERE id=" . $_GET['id']);
+include $_GET['page'];
+echo $_POST['name'];
+$h = md5($pass);
+curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+"#,
+    )
+    .unwrap();
+
+    fs::write(dir.join("Dockerfile"), "FROM node:22-alpine\nCOPY .env /app/.env\n").unwrap();
+    fs::write(
+        dir.join("cloud.tf"),
+        r#"
+actions = ["*"]
+acl = "public-read"
+publicly_accessible = true
+http_tokens = "optional"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("ci.yml"),
+        "steps:\n  - uses: someorg/action@main\n  - run: echo ${{ github.event.issue.title }}\n",
+    )
+    .unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+    let ids = rule_ids(&report);
+    for expected in [
+        "JS018", "JS019", "PY008", "PY009", "PY010", "PY011", "PY012", "GO005", "GO006", "GO007",
+        "GO008", "RS003", "RS004", "RS005", "RS006", "JV005", "JV006", "JV007", "JV008", "JV009",
+        "PHP004", "PHP005", "PHP006", "PHP007", "PHP008", "DK004", "TF003", "TF004", "TF005",
+        "TF006", "CFG004", "CFG005",
+    ] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn test_clean_repo_passes_and_generates_html_and_sarif() {
     let dir = make_temp_dir("clean_reports");
     fs::write(

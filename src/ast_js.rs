@@ -718,6 +718,40 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                 self.set_interval_offsets.push(it.span.start);
             } else if prop == "clearInterval" {
                 self.has_clear_interval = true;
+            } else if prop == "postMessage" {
+                // JS018: postMessage(..., '*') wildcard targetOrigin (Cloudflare CLIENT-SIDE)
+                if let Some(Expression::StringLiteral(origin)) =
+                    it.arguments.get(1).and_then(|a| a.as_expression())
+                {
+                    if origin.value.as_str() == Some("*") {
+                        self.push_finding(
+                            "JS018",
+                            "Insecure postMessage Wildcard Origin",
+                            "`postMessage(..., '*')` broadcasts data to any origin, risking cross-origin data leaks."
+                                .to_string(),
+                            Severity::High,
+                            Category::DataLeak,
+                            it.span.start,
+                            "Specify the exact expected targetOrigin (e.g. `https://app.example.com`).",
+                        );
+                    }
+                }
+            } else if prop == "decode" {
+                // JS019: jwt.decode() does not verify signature (Cloudflare WEB-PROTOCOL-AND-AUTH)
+                if let Expression::Identifier(obj) = &mem.object {
+                    if matches!(obj.name.as_str(), "jwt" | "jsonwebtoken") {
+                        self.push_finding(
+                            "JS019",
+                            "Unverified JWT Decode (jwt.decode)",
+                            "`jwt.decode()` parses token payload without verifying the cryptographic signature."
+                                .to_string(),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Use `jwt.verify(token, secretOrPublicKey, { algorithms: ['RS256'] })` instead.",
+                        );
+                    }
+                }
             } else if prop == "createHash" {
                 if let Some(Expression::StringLiteral(alg)) =
                     it.arguments.first().and_then(|a| a.as_expression())
