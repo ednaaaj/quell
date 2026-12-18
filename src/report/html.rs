@@ -501,6 +501,11 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     gap: 6px;
     transition: color 120ms ease;
   }
+  .tab svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
   .tab:hover { color: var(--text); }
   .tab.active {
     color: var(--text);
@@ -879,6 +884,194 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     gap: 8px;
   }
 
+  /* Graph View — Obsidian-style interactive canvas */
+  .graph-shell {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .graph-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding: 10px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .graph-toolbar-left, .graph-toolbar-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .graph-stats {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .graph-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--muted);
+    padding-left: 8px;
+    border-left: 1px solid var(--border);
+  }
+  .graph-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .graph-hub-ring {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1.5px solid var(--text-2);
+    background: transparent;
+    flex-shrink: 0;
+  }
+  .graph-stage {
+    position: relative;
+    height: 580px;
+    background: var(--bg);
+    overflow: hidden;
+    user-select: none;
+    touch-action: none;
+  }
+  .graph-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  .graph-canvas.is-pointer { cursor: pointer; }
+  .graph-canvas.is-grabbing { cursor: grabbing; }
+  .graph-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 13px;
+    background: var(--bg);
+    z-index: 5;
+  }
+  .graph-hint {
+    position: absolute;
+    left: 12px;
+    bottom: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 3px 8px;
+    pointer-events: none;
+    opacity: 0.88;
+  }
+  .graph-inspector {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 350px;
+    max-width: 100%;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    z-index: 12;
+  }
+  .inspector-head {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .inspector-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .inspector-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    word-break: break-all;
+    line-height: 1.35;
+  }
+  .inspector-meta {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--surface-2);
+  }
+  .inspector-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .inspector-actions .btn { flex: 1; justify-content: center; }
+  .inspector-list {
+    flex: 1;
+    overflow-y: auto;
+  }
+  .inspector-item {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .inspector-item:last-child { border-bottom: none; }
+  .inspector-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+  .inspector-item-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    color: var(--text);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .inspector-item-loc {
+    font-size: 11px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .inspector-item-msg {
+    color: var(--text-2);
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
   /* Empty State */
   .empty {
     text-align: center;
@@ -934,6 +1127,9 @@ const HTML_TEMPLATE: &str = r##"<!doctype html>
     .dup-grid { grid-template-columns: 1fr; }
     .row-body { padding-left: 0; }
     .repo-meta { display: none; }
+    .graph-stage { height: 480px; }
+    .graph-legend { display: none; }
+    .graph-inspector { width: 100%; }
   }
 </style>
 </head>
@@ -953,7 +1149,14 @@ const ICONS = {
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
   code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
-  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  graph: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><line x1="8.3" y1="6.8" x2="15.5" y2="7"/><line x1="7.4" y1="8.2" x2="10.8" y2="15.8"/><line x1="16.7" y1="9.2" x2="13.3" y2="15.8"/></svg>',
+  zoomIn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>',
+  zoomOut: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>',
+  reset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>',
+  layout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>'
 };
 
 const THEME_KEY = 'quell_theme';
@@ -1174,6 +1377,7 @@ function mountShell() {
           <button class="tab" role="tab" data-tab="findings">Findings <span class="tab-count num">${fmtNum(report.findings.length)}</span></button>
           <button class="tab" role="tab" data-tab="duplicates">Duplicates <span class="tab-count num">${fmtNum(report.duplicates.length)}</span></button>
           <button class="tab" role="tab" data-tab="files">Files <span class="tab-count num">${fmtNum(report.files.length)}</span></button>
+          <button class="tab" role="tab" data-tab="graph">${ICONS.graph}<span>Graph View</span></button>
         </div>
         <div id="tab-actions" class="tab-actions"></div>
       </div>
@@ -1208,6 +1412,7 @@ function mountShell() {
 
       <section id="pane-duplicates" class="hidden"></section>
       <section id="pane-files" class="hidden"></section>
+      <section id="pane-graph" class="hidden"></section>
     </main>
   `;
 
@@ -1216,6 +1421,7 @@ function mountShell() {
     localStorage.setItem(THEME_KEY, theme);
     document.documentElement.setAttribute('data-theme', theme);
     renderThemeBtn();
+    if (activeTab === 'graph') drawGraph();
   };
 
   document.getElementById('copySelectedBtn').onclick = () => {
@@ -1727,6 +1933,835 @@ function renderFiles() {
     </div>`;
 }
 
+/* ---------------- Obsidian-Style Interactive Graph View ---------------- */
+const MAX_GRAPH_FILES = 120;
+const SEV_RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 1, dup: 0 };
+
+function computeDefaultGraphFilter() {
+  const affected = new Set();
+  let hasCritHigh = false;
+  for (let i = 0; i < report.findings.length; i++) {
+    const f = report.findings[i];
+    affected.add(f.file);
+    if (f.severity === 'critical' || f.severity === 'high') hasCritHigh = true;
+  }
+  for (let i = 0; i < report.duplicates.length; i++) {
+    affected.add(report.duplicates[i].file_a);
+    affected.add(report.duplicates[i].file_b);
+  }
+  return (affected.size > MAX_GRAPH_FILES && hasCritHigh) ? 'crit_high' : 'all';
+}
+
+const graphState = {
+  mounted: false,
+  filter: computeDefaultGraphFilter(),
+  nodes: [],
+  edges: [],
+  totalAffectedFiles: 0,
+  cappedFiles: 0,
+  panX: 0,
+  panY: 0,
+  zoom: 1,
+  alpha: 0,
+  rafId: null,
+  hovered: null,
+  selected: null,
+  dragging: null,
+  panning: false,
+  dragMoved: false,
+  lastPtrX: 0,
+  lastPtrY: 0,
+  width: 0,
+  height: 0
+};
+
+function baseName(p) {
+  const parts = String(p).split(/[\\/]/);
+  return parts[parts.length - 1] || p;
+}
+
+function buildGraphData(filterMode) {
+  const fileMap = new Map();
+  const getFileEntry = (path) => {
+    let e = fileMap.get(path);
+    if (!e) {
+      e = { path, findings: [], dups: [], maxRank: -1, severity: 'dup' };
+      fileMap.set(path, e);
+    }
+    return e;
+  };
+
+  if (filterMode !== 'dups') {
+    for (let i = 0; i < report.findings.length; i++) {
+      const f = report.findings[i];
+      if (filterMode === 'crit_high' && f.severity !== 'critical' && f.severity !== 'high') continue;
+      if (filterMode === 'sec_leaks' && f.category !== 'secret' && f.category !== 'security' && f.category !== 'data_leak' && f.category !== 'resource_leak') continue;
+      const entry = getFileEntry(f.file);
+      entry.findings.push(f);
+      const r = SEV_RANK[f.severity] || 1;
+      if (r > entry.maxRank) {
+        entry.maxRank = r;
+        entry.severity = f.severity;
+      }
+    }
+  }
+
+  if (filterMode === 'all' || filterMode === 'dups') {
+    for (let i = 0; i < report.duplicates.length; i++) {
+      const d = report.duplicates[i];
+      const ea = getFileEntry(d.file_a);
+      ea.dups.push(d);
+      if (ea.maxRank < 0) { ea.maxRank = 0; ea.severity = 'dup'; }
+      if (d.file_b !== d.file_a) {
+        const eb = getFileEntry(d.file_b);
+        eb.dups.push(d);
+        if (eb.maxRank < 0) { eb.maxRank = 0; eb.severity = 'dup'; }
+      }
+    }
+  }
+
+  const allFiles = Array.from(fileMap.values());
+  allFiles.sort((a, b) => {
+    const scoreA = (a.maxRank + 1) * 10000 + (a.findings.length * 10) + a.dups.length;
+    const scoreB = (b.maxRank + 1) * 10000 + (b.findings.length * 10) + b.dups.length;
+    return scoreB - scoreA;
+  });
+
+  const keptFiles = allFiles.slice(0, MAX_GRAPH_FILES);
+  const keptSet = new Set(keptFiles.map(f => f.path));
+
+  const nodes = [];
+  const nodeById = new Map();
+  const ruleMap = new Map();
+
+  for (let i = 0; i < keptFiles.length; i++) {
+    const fe = keptFiles[i];
+    const total = fe.findings.length + fe.dups.length;
+    const node = {
+      id: 'file:' + fe.path,
+      kind: 'file',
+      label: baseName(fe.path),
+      fullLabel: fe.path,
+      severity: fe.severity,
+      count: total,
+      radius: Math.min(15, 4.8 + Math.sqrt(total) * 2.0),
+      findings: fe.findings,
+      dups: fe.dups,
+      neighbors: new Set(),
+      x: 0, y: 0, vx: 0, vy: 0
+    };
+    nodes.push(node);
+    nodeById.set(node.id, node);
+
+    for (let j = 0; j < fe.findings.length; j++) {
+      const f = fe.findings[j];
+      let rm = ruleMap.get(f.rule_id);
+      if (!rm) {
+        rm = { rule_id: f.rule_id, title: f.title, severity: f.severity, maxRank: SEV_RANK[f.severity] || 1, findings: [] };
+        ruleMap.set(f.rule_id, rm);
+      }
+      rm.findings.push(f);
+      const r = SEV_RANK[f.severity] || 1;
+      if (r > rm.maxRank) { rm.maxRank = r; rm.severity = f.severity; }
+    }
+  }
+
+  const edges = [];
+  const ruleEdgeSeen = new Map();
+
+  for (const rm of ruleMap.values()) {
+    const hub = {
+      id: 'rule:' + rm.rule_id,
+      kind: 'rule',
+      label: rm.rule_id,
+      fullLabel: `${rm.rule_id} — ${rm.title}`,
+      severity: rm.severity,
+      count: rm.findings.length,
+      radius: Math.min(20, 9.5 + Math.sqrt(rm.findings.length) * 1.45),
+      findings: rm.findings,
+      dups: [],
+      neighbors: new Set(),
+      x: 0, y: 0, vx: 0, vy: 0
+    };
+    nodes.push(hub);
+    nodeById.set(hub.id, hub);
+
+    for (let j = 0; j < rm.findings.length; j++) {
+      const f = rm.findings[j];
+      const fid = 'file:' + f.file;
+      const eKey = fid + '->' + hub.id;
+      let edge = ruleEdgeSeen.get(eKey);
+      if (!edge) {
+        const fNode = nodeById.get(fid);
+        if (!fNode) continue;
+        edge = { source: fNode, target: hub, kind: 'finding', weight: 1 };
+        edges.push(edge);
+        ruleEdgeSeen.set(eKey, edge);
+        fNode.neighbors.add(hub.id);
+        hub.neighbors.add(fNode.id);
+      } else {
+        edge.weight++;
+      }
+    }
+  }
+
+  if (filterMode === 'all' || filterMode === 'dups') {
+    const dupEdgeSeen = new Map();
+    let dupHub = null;
+    for (let i = 0; i < report.duplicates.length; i++) {
+      const d = report.duplicates[i];
+      if (!keptSet.has(d.file_a) || !keptSet.has(d.file_b)) continue;
+      const na = nodeById.get('file:' + d.file_a);
+      const nb = nodeById.get('file:' + d.file_b);
+      if (!na || !nb) continue;
+      if (na.id === nb.id) {
+        if (!dupHub) {
+          dupHub = {
+            id: 'rule:Duplication',
+            kind: 'rule',
+            label: 'Duplication',
+            fullLabel: 'Duplication — Same-file duplicated blocks',
+            severity: 'dup',
+            count: 0,
+            radius: 13,
+            findings: [],
+            dups: [],
+            neighbors: new Set(),
+            x: 0, y: 0, vx: 0, vy: 0
+          };
+          nodes.push(dupHub);
+          nodeById.set(dupHub.id, dupHub);
+        }
+        dupHub.dups.push(d);
+        dupHub.count = dupHub.dups.length;
+        const ek = na.id + '<->' + dupHub.id;
+        if (!dupEdgeSeen.has(ek)) {
+          const edge = { source: na, target: dupHub, kind: 'dup', weight: d.lines };
+          edges.push(edge);
+          dupEdgeSeen.set(ek, edge);
+          na.neighbors.add(dupHub.id);
+          dupHub.neighbors.add(na.id);
+        }
+      } else {
+        const ek = na.id < nb.id ? na.id + '<->' + nb.id : nb.id + '<->' + na.id;
+        let edge = dupEdgeSeen.get(ek);
+        if (!edge) {
+          edge = { source: na, target: nb, kind: 'dup', weight: d.lines };
+          edges.push(edge);
+          dupEdgeSeen.set(ek, edge);
+          na.neighbors.add(nb.id);
+          nb.neighbors.add(na.id);
+        } else {
+          edge.weight += d.lines;
+        }
+      }
+    }
+  }
+
+  // Deterministic golden-angle initial positions (hubs inner, files outer)
+  const golden = 2.399963229728653;
+  let hubIdx = 0, fileIdx = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.kind === 'rule') {
+      const r = 45 + Math.sqrt(hubIdx + 1) * 32;
+      const a = hubIdx * golden;
+      n.x = Math.cos(a) * r;
+      n.y = Math.sin(a) * r;
+      hubIdx++;
+    } else {
+      const r = 120 + Math.sqrt(fileIdx + 1) * 24;
+      const a = fileIdx * golden + 0.5;
+      n.x = Math.cos(a) * r;
+      n.y = Math.sin(a) * r;
+      fileIdx++;
+    }
+  }
+
+  graphState.nodes = nodes;
+  graphState.edges = edges;
+  graphState.totalAffectedFiles = allFiles.length;
+  graphState.cappedFiles = keptFiles.length;
+  graphState.hovered = null;
+  graphState.selected = null;
+  graphState.dragging = null;
+  graphState.panX = 0;
+  graphState.panY = 0;
+  graphState.zoom = nodes.length > 90 ? 0.72 : (nodes.length > 40 ? 0.88 : 1.0);
+  graphState.alpha = 1.0;
+}
+
+function getGraphPalette() {
+  const cs = getComputedStyle(document.documentElement);
+  const g = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
+  const isDark = theme === 'dark';
+  return {
+    bg: g('--bg', isDark ? '#0a0c10' : '#fbfbfc'),
+    surface: g('--surface', isDark ? '#11141b' : '#ffffff'),
+    text: g('--text', isDark ? '#eceef2' : '#111827'),
+    muted: g('--muted', isDark ? '#8b93a1' : '#6b7280'),
+    border: g('--border', isDark ? '#21262f' : '#e5e7eb'),
+    edge: isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(100, 116, 139, 0.25)',
+    edgeHi: isDark ? 'rgba(236, 238, 242, 0.72)' : 'rgba(17, 24, 39, 0.65)',
+    dupEdge: isDark ? 'rgba(129, 140, 248, 0.45)' : 'rgba(99, 102, 241, 0.45)',
+    dupEdgeHi: g('--dup', '#6366f1'),
+    sev: {
+      critical: g('--crit', '#dc2626'),
+      high: g('--high', '#d97706'),
+      medium: g('--med', '#ca8a04'),
+      low: g('--low', '#2563eb'),
+      info: g('--low', '#2563eb'),
+      dup: g('--dup', '#6366f1')
+    }
+  };
+}
+
+function stepGraphPhysics() {
+  const nodes = graphState.nodes;
+  const edges = graphState.edges;
+  const n = nodes.length;
+  if (!n) return;
+
+  const alpha = graphState.alpha;
+  const repulsion = 2100;
+  const gravity = 0.032;
+
+  for (let i = 0; i < n; i++) {
+    const a = nodes[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = nodes[j];
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
+      let distSq = dx * dx + dy * dy;
+      if (distSq < 1) { dx = 0.5; dy = 0.5; distSq = 0.5; }
+      const minDist = (a.radius + b.radius) * 1.8;
+      if (distSq > 160000) continue; // cutoff at 400px for speed
+      const dist = Math.sqrt(distSq);
+      let force = (repulsion / distSq) * alpha;
+      if (dist < minDist) force += (minDist - dist) * 0.28;
+      const fx = (dx / dist) * force;
+      const fy = (dy / dist) * force;
+      if (a !== graphState.dragging) { a.vx -= fx; a.vy -= fy; }
+      if (b !== graphState.dragging) { b.vx += fx; b.vy += fy; }
+    }
+  }
+
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    const a = e.source;
+    const b = e.target;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    const rest = e.kind === 'dup' ? 105 : 88;
+    const k = e.kind === 'dup' ? 0.035 : 0.045;
+    const f = (dist - rest) * k * alpha;
+    const fx = (dx / dist) * f;
+    const fy = (dy / dist) * f;
+    if (a !== graphState.dragging) { a.vx += fx; a.vy += fy; }
+    if (b !== graphState.dragging) { b.vx -= fx; b.vy -= fy; }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const node = nodes[i];
+    if (node === graphState.dragging) {
+      node.vx = 0;
+      node.vy = 0;
+      continue;
+    }
+    node.vx += -node.x * gravity * alpha;
+    node.vy += -node.y * gravity * alpha;
+    node.vx *= 0.80;
+    node.vy *= 0.80;
+    const maxV = 18;
+    if (node.vx > maxV) node.vx = maxV;
+    else if (node.vx < -maxV) node.vx = -maxV;
+    if (node.vy > maxV) node.vy = maxV;
+    else if (node.vy < -maxV) node.vy = -maxV;
+    node.x += node.vx;
+    node.y += node.vy;
+  }
+
+  graphState.alpha *= 0.972;
+}
+
+function drawGraph() {
+  const canvas = document.getElementById('graphCanvas');
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const targetW = Math.round(rect.width * dpr);
+  const targetH = Math.round(rect.height * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  graphState.width = rect.width;
+  graphState.height = rect.height;
+
+  const ctx = canvas.getContext('2d');
+  const pal = getGraphPalette();
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, rect.width, rect.height);
+
+  ctx.translate(rect.width / 2 + graphState.panX, rect.height / 2 + graphState.panY);
+  ctx.scale(graphState.zoom, graphState.zoom);
+
+  const focus = graphState.hovered || graphState.selected;
+  const nodes = graphState.nodes;
+  const edges = graphState.edges;
+
+  // Draw edges
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    const isConnected = focus && (e.source === focus || e.target === focus);
+    ctx.save();
+    if (focus && !isConnected) ctx.globalAlpha = 0.10;
+    ctx.beginPath();
+    if (e.kind === 'dup') {
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = isConnected ? pal.dupEdgeHi : pal.dupEdge;
+      ctx.lineWidth = isConnected ? 1.8 / graphState.zoom : 1.1 / graphState.zoom;
+    } else {
+      ctx.strokeStyle = isConnected ? pal.edgeHi : pal.edge;
+      ctx.lineWidth = isConnected ? 1.5 / graphState.zoom : 0.9 / graphState.zoom;
+    }
+    ctx.moveTo(e.source.x, e.source.y);
+    ctx.lineTo(e.target.x, e.target.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw nodes
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const isFocus = focus === n;
+    const isNeighbor = focus && focus.neighbors.has(n.id);
+    const dimmed = focus && !isFocus && !isNeighbor;
+    const color = pal.sev[n.severity] || pal.sev.low;
+
+    ctx.save();
+    if (dimmed) ctx.globalAlpha = 0.16;
+
+    if (n.kind === 'rule') {
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.radius + 3, 0, Math.PI * 2);
+      ctx.fillStyle = pal.bg;
+      ctx.fill();
+      ctx.lineWidth = (isFocus ? 2.2 : 1.3) / Math.max(0.7, graphState.zoom);
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+
+    if (isFocus) {
+      ctx.lineWidth = 2 / Math.max(0.7, graphState.zoom);
+      ctx.strokeStyle = pal.text;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Draw crisp labels
+  const fontSize = Math.max(9.5, Math.min(12.5, 11 / Math.sqrt(graphState.zoom)));
+  ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const isFocus = focus === n;
+    const isNeighbor = focus && focus.neighbors.has(n.id);
+    const showLabel = isFocus || isNeighbor ||
+      (n.kind === 'rule' && graphState.zoom >= 0.45 && !focus) ||
+      (n.kind === 'file' && !focus && (graphState.zoom >= 1.15 || (nodes.length <= 45 && n.count >= 2)));
+    if (!showLabel) continue;
+
+    ctx.save();
+    if (focus && !isFocus && !isNeighbor) ctx.globalAlpha = 0.15;
+    const yOff = n.y + n.radius + (n.kind === 'rule' ? 6 : 4);
+    const labelText = n.label.length > 28 ? n.label.slice(0, 26) + '...' : n.label;
+    ctx.lineWidth = 3.2 / Math.max(0.7, graphState.zoom);
+    ctx.strokeStyle = pal.bg;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(labelText, n.x, yOff);
+    ctx.fillStyle = isFocus ? pal.text : (n.kind === 'rule' ? pal.text : pal.muted);
+    ctx.fillText(labelText, n.x, yOff);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function startGraphLoop() {
+  if (graphState.rafId) return;
+  const tick = () => {
+    if (activeTab !== 'graph') {
+      graphState.rafId = null;
+      return;
+    }
+    if (graphState.alpha >= 0.008 || graphState.dragging) {
+      stepGraphPhysics();
+      drawGraph();
+      graphState.rafId = requestAnimationFrame(tick);
+    } else {
+      drawGraph();
+      graphState.rafId = null;
+    }
+  };
+  graphState.rafId = requestAnimationFrame(tick);
+}
+
+function stopGraphLoop() {
+  if (graphState.rafId) {
+    cancelAnimationFrame(graphState.rafId);
+    graphState.rafId = null;
+  }
+}
+
+function screenToWorld(clientX, clientY) {
+  const canvas = document.getElementById('graphCanvas');
+  const rect = canvas.getBoundingClientRect();
+  const sx = clientX - rect.left;
+  const sy = clientY - rect.top;
+  return {
+    x: (sx - rect.width / 2 - graphState.panX) / graphState.zoom,
+    y: (sy - rect.height / 2 - graphState.panY) / graphState.zoom
+  };
+}
+
+function hitTestNode(wx, wy) {
+  const pad = 6 / graphState.zoom;
+  for (let i = graphState.nodes.length - 1; i >= 0; i--) {
+    const n = graphState.nodes[i];
+    const dx = wx - n.x;
+    const dy = wy - n.y;
+    const r = n.radius + pad;
+    if (dx * dx + dy * dy <= r * r) return n;
+  }
+  return null;
+}
+
+function renderGraphInspector() {
+  const el = document.getElementById('graphInspector');
+  if (!el) return;
+  const n = graphState.selected;
+  if (!n) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  el.classList.remove('hidden');
+
+  let c = 0, h = 0, m = 0, l = 0;
+  for (let i = 0; i < n.findings.length; i++) {
+    const sev = n.findings[i].severity;
+    if (sev === 'critical') c++;
+    else if (sev === 'high') h++;
+    else if (sev === 'medium') m++;
+    else l++;
+  }
+
+  let listHtml = '';
+  const maxShow = 60;
+  for (let i = 0; i < Math.min(n.findings.length, maxShow); i++) {
+    const f = n.findings[i];
+    const primary = n.kind === 'file' ? f.rule_id : baseName(f.file);
+    const loc = n.kind === 'file' ? `L${f.line}` : `${f.file}:${f.line}`;
+    listHtml += `
+      <div class="inspector-item">
+        <div class="inspector-item-top">
+          <span class="inspector-item-id mono"><span class="sev-dot dot-${esc(f.severity)}"></span>${esc(primary)}</span>
+          <span class="inspector-item-loc mono num" title="${esc(f.file)}:${f.line}">${esc(loc)}</span>
+        </div>
+        <div class="inspector-item-msg">${esc(f.message)}</div>
+      </div>`;
+  }
+  if (n.findings.length > maxShow) {
+    listHtml += `<div class="inspector-item" style="color:var(--muted);text-align:center">+ ${fmtNum(n.findings.length - maxShow)} more findings</div>`;
+  }
+  for (let i = 0; i < Math.min(n.dups.length, 30); i++) {
+    const d = n.dups[i];
+    const other = d.file_a === n.fullLabel ? `${d.file_b}:${d.start_line_b}-${d.end_line_b}` : `${d.file_a}:${d.start_line_a}-${d.end_line_a}`;
+    listHtml += `
+      <div class="inspector-item">
+        <div class="inspector-item-top">
+          <span class="inspector-item-id"><span class="sev-dot dot-dup"></span>Duplicated block</span>
+          <span class="inspector-item-loc num">${d.lines} lines</span>
+        </div>
+        <div class="inspector-item-msg mono">${esc(other)}</div>
+      </div>`;
+  }
+
+  const filterLabel = n.findings.length ? 'Filter in Findings' : 'View in Duplicates';
+  el.innerHTML = `
+    <div class="inspector-head">
+      <div style="min-width:0">
+        <div class="inspector-kind"><span class="sev-dot dot-${esc(n.severity)}"></span>${n.kind === 'rule' ? 'Rule Hub' : 'File Node'}</div>
+        <div class="inspector-title mono">${esc(n.fullLabel)}</div>
+      </div>
+      <button class="btn ghost" id="closeInspector" aria-label="Close inspector">${ICONS.close}</button>
+    </div>
+    <div class="inspector-meta">
+      <div class="sev-inline num" style="margin-top:0">
+        ${c ? `<span class="sev-stat"><span class="sev-dot dot-critical"></span>C ${c}</span>` : ''}
+        ${h ? `<span class="sev-stat"><span class="sev-dot dot-high"></span>H ${h}</span>` : ''}
+        ${m ? `<span class="sev-stat"><span class="sev-dot dot-medium"></span>M ${m}</span>` : ''}
+        ${l ? `<span class="sev-stat"><span class="sev-dot dot-low"></span>L ${l}</span>` : ''}
+        ${n.dups.length ? `<span class="sev-stat"><span class="sev-dot dot-dup"></span>${n.dups.length} dup</span>` : ''}
+      </div>
+      <div class="inspector-actions">
+        <button class="btn" id="inspectorFilterBtn">${ICONS.filter}<span>${filterLabel}</span></button>
+        <button class="btn primary" id="inspectorCopyBtn">${ICONS.prompt}<span>Copy AI Fix Prompt</span></button>
+      </div>
+    </div>
+    <div class="inspector-list">${listHtml}</div>
+  `;
+}
+
+function updateGraphStats() {
+  const el = document.getElementById('graphStats');
+  if (!el) return;
+  const hubCount = graphState.nodes.filter(n => n.kind === 'rule').length;
+  const capNote = graphState.totalAffectedFiles > graphState.cappedFiles
+    ? ` (top ${fmtNum(graphState.cappedFiles)} of ${fmtNum(graphState.totalAffectedFiles)} files)`
+    : '';
+  el.textContent = `${fmtNum(graphState.cappedFiles)} files · ${fmtNum(hubCount)} hubs · ${fmtNum(graphState.edges.length)} edges${capNote}`;
+
+  const emptyEl = document.getElementById('graphEmpty');
+  if (emptyEl) emptyEl.classList.toggle('hidden', graphState.nodes.length > 0);
+}
+
+function mountGraphPane() {
+  const pane = document.getElementById('pane-graph');
+  pane.innerHTML = `
+    <div class="graph-shell">
+      <div class="graph-toolbar">
+        <div class="graph-toolbar-left">
+          <select id="graphFilter" class="select-ctrl" aria-label="Graph filter">
+            <option value="crit_high" ${graphState.filter === 'crit_high' ? 'selected' : ''}>Critical &amp; High</option>
+            <option value="all" ${graphState.filter === 'all' ? 'selected' : ''}>All Issues</option>
+            <option value="sec_leaks" ${graphState.filter === 'sec_leaks' ? 'selected' : ''}>Secrets &amp; Leaks</option>
+            <option value="dups" ${graphState.filter === 'dups' ? 'selected' : ''}>Duplicates Only</option>
+          </select>
+          <span id="graphStats" class="graph-stats num"></span>
+          <span class="graph-legend">
+            <span class="graph-legend-item"><span class="graph-hub-ring"></span>Hub</span>
+            <span class="graph-legend-item"><span class="sev-dot dot-critical"></span>Critical</span>
+            <span class="graph-legend-item"><span class="sev-dot dot-high"></span>High</span>
+            <span class="graph-legend-item"><span class="sev-dot dot-medium"></span>Medium</span>
+            <span class="graph-legend-item"><span class="sev-dot dot-low"></span>Low</span>
+            <span class="graph-legend-item"><span class="sev-dot dot-dup"></span>Duplication</span>
+          </span>
+        </div>
+        <div class="graph-toolbar-right">
+          <button class="btn" id="graphZoomIn" title="Zoom in">${ICONS.zoomIn}<span>Zoom In</span></button>
+          <button class="btn" id="graphZoomOut" title="Zoom out">${ICONS.zoomOut}<span>Zoom Out</span></button>
+          <button class="btn" id="graphReset" title="Reset pan and zoom">${ICONS.reset}<span>Reset View</span></button>
+          <button class="btn" id="graphRelayout" title="Re-run force layout">${ICONS.layout}<span>Re-layout</span></button>
+        </div>
+      </div>
+      <div class="graph-stage" id="graphStage">
+        <canvas id="graphCanvas" class="graph-canvas"></canvas>
+        <div id="graphEmpty" class="graph-empty hidden">
+          <span>No nodes match this graph filter.</span>
+          <button class="btn" id="graphShowAllBtn">Show All Issues</button>
+        </div>
+        <div class="graph-hint">Drag nodes &middot; Scroll to zoom &middot; Click node to inspect</div>
+        <aside id="graphInspector" class="graph-inspector hidden" aria-label="Node inspector"></aside>
+      </div>
+    </div>
+  `;
+
+  const canvas = document.getElementById('graphCanvas');
+
+  document.getElementById('graphFilter').onchange = (e) => {
+    graphState.filter = e.target.value;
+    buildGraphData(graphState.filter);
+    updateGraphStats();
+    renderGraphInspector();
+    startGraphLoop();
+  };
+
+  document.getElementById('graphShowAllBtn').onclick = () => {
+    graphState.filter = 'all';
+    document.getElementById('graphFilter').value = 'all';
+    buildGraphData('all');
+    updateGraphStats();
+    renderGraphInspector();
+    startGraphLoop();
+  };
+
+  document.getElementById('graphZoomIn').onclick = () => {
+    graphState.zoom = Math.min(3.5, graphState.zoom * 1.25);
+    drawGraph();
+  };
+  document.getElementById('graphZoomOut').onclick = () => {
+    graphState.zoom = Math.max(0.25, graphState.zoom / 1.25);
+    drawGraph();
+  };
+  document.getElementById('graphReset').onclick = () => {
+    graphState.panX = 0;
+    graphState.panY = 0;
+    graphState.zoom = graphState.nodes.length > 90 ? 0.72 : (graphState.nodes.length > 40 ? 0.88 : 1.0);
+    drawGraph();
+  };
+  document.getElementById('graphRelayout').onclick = () => {
+    buildGraphData(graphState.filter);
+    updateGraphStats();
+    renderGraphInspector();
+    startGraphLoop();
+  };
+
+  document.getElementById('graphInspector').addEventListener('click', (e) => {
+    if (e.target.closest('#closeInspector')) {
+      graphState.selected = null;
+      renderGraphInspector();
+      drawGraph();
+      return;
+    }
+    const n = graphState.selected;
+    if (!n) return;
+    if (e.target.closest('#inspectorCopyBtn')) {
+      copyText(buildAiPrompt(n.findings, n.dups), `Copied AI Fix Prompt for ${n.label}`);
+      return;
+    }
+    if (e.target.closest('#inspectorFilterBtn')) {
+      if (n.findings.length > 0) {
+        query = n.kind === 'file' ? n.fullLabel : n.label;
+        sevFilter = 'all';
+        catFilter = 'all';
+        hideFixed = false;
+        findingsVisible = FINDINGS_PAGE_SIZE;
+        document.getElementById('q').value = query;
+        document.getElementById('sev').value = 'all';
+        document.getElementById('cat').value = 'all';
+        document.getElementById('hideFixedCb').checked = false;
+        activeTab = 'findings';
+        renderAll();
+      } else {
+        activeTab = 'duplicates';
+        renderAll();
+      }
+    }
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const hit = hitTestNode(pt.x, pt.y);
+    graphState.dragMoved = false;
+    graphState.lastPtrX = e.clientX;
+    graphState.lastPtrY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+    if (hit) {
+      graphState.dragging = hit;
+      graphState.alpha = Math.max(graphState.alpha, 0.22);
+      canvas.classList.add('is-grabbing');
+      startGraphLoop();
+    } else {
+      graphState.panning = true;
+      canvas.classList.add('is-grabbing');
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const dx = e.clientX - graphState.lastPtrX;
+    const dy = e.clientY - graphState.lastPtrY;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) graphState.dragMoved = true;
+
+    if (graphState.dragging) {
+      const pt = screenToWorld(e.clientX, e.clientY);
+      graphState.dragging.x = pt.x;
+      graphState.dragging.y = pt.y;
+      graphState.alpha = Math.max(graphState.alpha, 0.16);
+      graphState.lastPtrX = e.clientX;
+      graphState.lastPtrY = e.clientY;
+      startGraphLoop();
+      return;
+    }
+    if (graphState.panning) {
+      graphState.panX += dx;
+      graphState.panY += dy;
+      graphState.lastPtrX = e.clientX;
+      graphState.lastPtrY = e.clientY;
+      drawGraph();
+      return;
+    }
+
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const hit = hitTestNode(pt.x, pt.y);
+    if (hit !== graphState.hovered) {
+      graphState.hovered = hit;
+      canvas.classList.toggle('is-pointer', !!hit);
+      drawGraph();
+    }
+  });
+
+  const endPointer = (e) => {
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    const wasDragging = graphState.dragging;
+    const wasPanning = graphState.panning;
+    graphState.dragging = null;
+    graphState.panning = false;
+    canvas.classList.remove('is-grabbing');
+
+    if (!graphState.dragMoved) {
+      if (wasDragging) {
+        graphState.selected = wasDragging;
+        renderGraphInspector();
+        drawGraph();
+      } else if (wasPanning) {
+        if (graphState.selected) {
+          graphState.selected = null;
+          renderGraphInspector();
+          drawGraph();
+        }
+      }
+    }
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    const nextZoom = Math.max(0.25, Math.min(3.5, graphState.zoom * factor));
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left - rect.width / 2;
+    const my = e.clientY - rect.top - rect.height / 2;
+    const ratio = nextZoom / graphState.zoom;
+    graphState.panX = mx - (mx - graphState.panX) * ratio;
+    graphState.panY = my - (my - graphState.panY) * ratio;
+    graphState.zoom = nextZoom;
+    drawGraph();
+  }, { passive: false });
+
+  window.addEventListener('resize', () => {
+    if (activeTab === 'graph') drawGraph();
+  });
+
+  graphState.mounted = true;
+  buildGraphData(graphState.filter);
+  updateGraphStats();
+  renderGraphInspector();
+}
+
+function renderGraphTab() {
+  if (!graphState.mounted) {
+    mountGraphPane();
+  }
+  startGraphLoop();
+}
+
 function renderTabsVisibility() {
   document.querySelectorAll('.tab').forEach(btn => {
     const isActive = btn.dataset.tab === activeTab;
@@ -1736,6 +2771,8 @@ function renderTabsVisibility() {
   document.getElementById('pane-findings').classList.toggle('hidden', activeTab !== 'findings');
   document.getElementById('pane-duplicates').classList.toggle('hidden', activeTab !== 'duplicates');
   document.getElementById('pane-files').classList.toggle('hidden', activeTab !== 'files');
+  document.getElementById('pane-graph').classList.toggle('hidden', activeTab !== 'graph');
+  if (activeTab !== 'graph') stopGraphLoop();
 }
 
 function renderAll() {
@@ -1747,9 +2784,12 @@ function renderAll() {
   } else if (activeTab === 'duplicates') {
     renderDuplicates();
     renderHeaderAndActions();
-  } else {
+  } else if (activeTab === 'files') {
     renderFiles();
     renderHeaderAndActions();
+  } else if (activeTab === 'graph') {
+    renderHeaderAndActions();
+    renderGraphTab();
   }
 }
 
