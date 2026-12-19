@@ -427,13 +427,7 @@ impl SecretEngine {
                     let secret_match = caps.get(1).unwrap_or(full_match);
                     let secret_val = secret_match.as_str();
 
-                    if rule.id == "SEC010" && secret_val.starts_with('/') {
-                    continue;
-                }
-                if is_placeholder(secret_val) {
-                        continue;
-                    }
-                    if rule.min_entropy > 0.0 && shannon_entropy(secret_val) < rule.min_entropy {
+                    if !is_real_secret(rule, secret_val) {
                         continue;
                     }
 
@@ -488,6 +482,54 @@ impl SecretEngine {
         }
 
         findings
+    }
+
+    /// Mask every secret/PAN-looking match in `text`. Run on snippets and code context of
+    /// *all* findings so a secret on a neighbouring line (or a second secret on the same
+    /// line) never reaches the HTML/JSON report in clear text.
+    pub fn redact(&self, text: &str) -> String {
+        let mut active = vec![false; self.rules.len()];
+        for mat in self.prefilter.find_iter(text) {
+            active[self.keyword_to_rule[mat.pattern().as_usize()]] = true;
+        }
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        for (rule, _) in self.rules.iter().zip(&active).filter(|(_, &on)| on) {
+            for caps in rule.regex.captures_iter(text) {
+                let m = caps.get(1).or_else(|| caps.get(0)).unwrap();
+                if is_real_secret(rule, m.as_str()) {
+                    ranges.push((m.start(), m.end()));
+                }
+            }
+        }
+        for rule in &self.custom_rules {
+            ranges.extend(rule.regex.find_iter(text).map(|m| (m.start(), m.end())));
+        }
+        for m in self.pan_re.find_iter(text) {
+            let digits: String = m.as_str().chars().filter(|c| c.is_ascii_digit()).collect();
+            if (13..=19).contains(&digits.len()) && passes_luhn(&digits) {
+                ranges.push((m.start(), m.end()));
+            }
+        }
+        if ranges.is_empty() {
+            return text.to_string();
+        }
+        ranges.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for (s, e) in ranges {
+            match merged.last_mut() {
+                Some(last) if s <= last.1 => last.1 = last.1.max(e),
+                _ => merged.push((s, e)),
+            }
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut pos = 0;
+        for (s, e) in merged {
+            out.push_str(&text[pos..s]);
+            out.push_str(&mask_secret(&text[s..e]));
+            pos = e;
+        }
+        out.push_str(&text[pos..]);
+        out
     }
 
     fn scan_pan_numbers(&self, file: &ScannedFile, findings: &mut Vec<Finding>) {
@@ -635,14 +677,25 @@ fn is_placeholder(val: &str) -> bool {
     false
 }
 
+fn is_real_secret(rule: &SecretRule, val: &str) -> bool {
+    !(rule.id == "SEC010" && val.starts_with('/'))
+        && !is_placeholder(val)
+        && (rule.min_entropy <= 0.0 || shannon_entropy(val) >= rule.min_entropy)
+}
+
+// char-based (not byte-sliced): a match containing multibyte chars must not panic on a non-boundary.
+fn mask_secret(secret: &str) -> String {
+    let n = secret.chars().count();
+    if n <= 8 {
+        return "***".to_string();
+    }
+    let head: String = secret.chars().take(4).collect();
+    let tail: String = secret.chars().skip(n - 2).collect();
+    format!("{head}***{tail}")
+}
+
 fn mask_secret_in_line(line: &str, start: usize, end: usize) -> String {
-    let secret = &line[start..end];
-    let masked = if secret.len() <= 8 {
-        "***".to_string()
-    } else {
-        format!("{}***{}", &secret[..4], &secret[secret.len() - 2..])
-    };
-    format!("{}{}{}", &line[..start], masked, &line[end..])
+    format!("{}{}{}", &line[..start], mask_secret(&line[start..end]), &line[end..])
 }
 
 fn truncate_snippet(s: &str, max_len: usize) -> String {

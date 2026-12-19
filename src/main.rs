@@ -236,6 +236,13 @@ fn run() -> Result<bool, String> {
             if !disabled_set.is_empty() {
                 file_findings.retain(|f| !disabled_set.contains(&f.rule_id.to_ascii_uppercase()));
             }
+            for f in &mut file_findings {
+                f.message = secret_engine.redact(&f.message);
+                f.snippet = secret_engine.redact(&f.snippet);
+                for c in &mut f.code_context {
+                    c.text = secret_engine.redact(&c.text);
+                }
+            }
             metrics.issues = file_findings.len();
             if let Some(ref cd) = cov_data {
                 metrics.coverage_percent = cd.per_file.get(&file.rel_path).copied();
@@ -259,8 +266,13 @@ fn run() -> Result<bool, String> {
             .then_with(|| a.line.cmp(&b.line))
     });
 
-    let (duplicates, duplicated_lines) =
+    let (mut duplicates, duplicated_lines) =
         duplication::detect_duplicates(&files, config.min_duplicate_lines);
+    for d in &mut duplicates {
+        for c in d.code_a.iter_mut().chain(d.code_b.iter_mut()) {
+            c.text = secret_engine.redact(&c.text);
+        }
+    }
 
     let total_lines: usize = file_metrics.iter().map(|f| f.lines).sum();
     let duplication_percent = if total_lines == 0 {

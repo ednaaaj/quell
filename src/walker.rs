@@ -65,16 +65,21 @@ pub fn collect_files(
 ) -> Result<Vec<ScannedFile>, String> {
     let paths = match mode {
         WalkMode::All => walk_all(root, config),
-        WalkMode::Staged => git_changed_files(root, &["diff", "--cached", "--name-only", "--diff-filter=ACMR"], config)?,
+        WalkMode::Staged => git_changed_files(root, &["diff", "--cached", "--name-only", "-z", "--relative", "--diff-filter=ACMR"], config)?,
         WalkMode::Diff(base) => {
+            // a leading '-' would be parsed by git as an option (e.g. --output=FILE)
+            if base.starts_with('-') {
+                return Err(format!("invalid --diff ref `{base}`"));
+            }
             let range = format!("{base}...HEAD");
-            git_changed_files(root, &["diff", "--name-only", "--diff-filter=ACMR", &range], config)?
+            git_changed_files(root, &["diff", "--name-only", "-z", "--relative", "--diff-filter=ACMR", &range], config)?
         }
     };
 
     let mut files = Vec::with_capacity(paths.len());
     for abs_path in paths {
-        let Ok(meta) = fs::metadata(&abs_path) else {
+        // symlink_metadata: never follow symlinks (a link to ~/.ssh/* or /etc/* in an untrusted repo would be read and reported)
+        let Ok(meta) = fs::symlink_metadata(&abs_path) else {
             continue;
         };
         if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_FILE_BYTES {
@@ -143,12 +148,12 @@ fn git_changed_files(root: &Path, args: &[&str], config: &QuellConfig) -> Result
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut out = Vec::new();
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+    // -z: NUL-separated, unquoted (non-ASCII names would otherwise be C-quoted and silently skipped)
+    for name in stdout.split('\0') {
+        if name.is_empty() {
             continue;
         }
-        let abs = root.join(trimmed);
+        let abs = root.join(name);
         if abs.is_file() && !should_skip(root, &abs, config) {
             out.push(abs);
         }

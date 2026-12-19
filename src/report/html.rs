@@ -12,7 +12,8 @@ pub fn write_html(report: &ScanReport, out_path: &Path) -> Result<(), String> {
 
     let raw_json =
         serde_json::to_string(report).map_err(|e| format!("failed to serialize report: {e}"))?;
-    let safe_json = raw_json.replace("</", "<\\/");
+    // `<` -> \u003c (valid JSON): blocks `</script>` AND `<!--<script>` (double-escaped state), which would otherwise swallow the closing tag and blank the report
+    let safe_json = raw_json.replace('<', "\\u003c");
 
     let html = HTML_TEMPLATE.replace("__QUELL_REPORT_JSON__", &safe_json);
     fs::write(out_path, html)

@@ -1,4 +1,5 @@
 /target
+/native
 /node_modules
 /dist-ts
 quell-report/

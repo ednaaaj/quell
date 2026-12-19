@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -43,14 +43,22 @@ if (!SUPPORTED.has(assetName)) {
 const url = `https://github.com/ednaaaj/quell/releases/download/v${pkg.version}/${assetName}`;
 
 try {
-  const res = await fetch(url, { redirect: 'follow' });
+  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(120_000) });
   if (!res.ok || !res.body) {
     throw new Error(`HTTP ${res.status} ${res.statusText}`);
   }
   mkdirSync(nativeDir, { recursive: true });
-  await pipeline(Readable.fromWeb(res.body), createWriteStream(targetPath));
-  if (process.platform !== 'win32') {
-    chmodSync(targetPath, 0o755);
+  // download to a temp file, then rename: an interrupted download must not leave a truncated binary
+  // that the existsSync() cache check above would trust forever
+  const tmpPath = `${targetPath}.${process.pid}.tmp`;
+  try {
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(tmpPath));
+    if (process.platform !== 'win32') {
+      chmodSync(tmpPath, 0o755);
+    }
+    renameSync(tmpPath, targetPath);
+  } finally {
+    rmSync(tmpPath, { force: true });
   }
 } catch (err) {
   console.warn(

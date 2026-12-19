@@ -94,7 +94,13 @@ impl QuellConfig {
 
         let raw = fs::read_to_string(&path)
             .map_err(|e| format!("failed to read config {}: {e}", path.display()))?;
-        serde_json::from_str(&raw)
-            .map_err(|e| format!("invalid JSON in {}: {e}", path.display()))
+        let cfg: Self = serde_json::from_str(&raw)
+            .map_err(|e| format!("invalid JSON in {}: {e}", path.display()))?;
+        // fail loudly: a typo'd custom rule must not silently stop detecting
+        for r in &cfg.custom_rules {
+            regex::Regex::new(&r.pattern)
+                .map_err(|e| format!("invalid custom_rules pattern for `{}` in {}: {e}", r.id, path.display()))?;
+        }
+        Ok(cfg)
     }
 }
