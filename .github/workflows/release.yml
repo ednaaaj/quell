@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -35,10 +35,10 @@ jobs:
             bin: quell.exe
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           targets: ${{ matrix.target }}
 
@@ -52,31 +52,47 @@ jobs:
           cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "artifacts/${{ matrix.asset }}"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ matrix.asset }}
           path: artifacts/${{ matrix.asset }}
 
   publish-release:
     needs: build
-    if: ${{ !cancelled() }}
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: Create GitHub Release
+      - name: Generate SHA-256 checksums
+        run: |
+          cd artifacts
+          sha256sum quell-* > SHA256SUMS.txt
+          VERSION="${GITHUB_REF_NAME#v}"
+          node -e '
+            const fs = require("fs");
+            const lines = fs.readFileSync("SHA256SUMS.txt", "utf8").trim().split("\n");
+            const sha256 = {};
+            for (const line of lines) {
+              const [hash, file] = line.trim().split(/\s+/);
+              if (hash && file) sha256[file] = hash;
+            }
+            const version = (process.env.VERSION || "").replace(/^v/, "");
+            fs.writeFileSync("checksums.json", JSON.stringify({ version, sha256 }, null, 2) + "\n");
+          '
+        env:
+          VERSION: ${{ github.ref_name }}
+
+      - name: Create GitHub Release (immutable assets)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/* --clobber
-          else
-            gh release create "$TAG" artifacts/* --title "quell $TAG" --generate-notes
-          fi
+          gh release create "$TAG" artifacts/* --title "quell $TAG" --generate-notes

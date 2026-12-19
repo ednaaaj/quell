@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          components: clippy
+
+      - name: Run unit, integration, and perf tests
+        run: cargo test -- --nocapture
+
+      - name: Run clippy
+        run: cargo clippy --all-targets
+
+      - name: Verify JS wrapper scripts
+        run: node --check bin/quell.mjs && node --check scripts/postinstall.mjs
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Security audit (Cargo.lock)
+        uses: rustsec/audit-check@998f8fb33349f287d47908c5553775be47775f48
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

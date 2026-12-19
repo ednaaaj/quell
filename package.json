@@ -18,6 +18,7 @@
   "files": [
     "bin/",
     "scripts/",
+    "checksums.json",
     "README.md",
     "LICENSE"
   ],
