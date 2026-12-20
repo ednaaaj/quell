@@ -1,5 +1,6 @@
 use crate::config::QuellConfig;
 use ignore::WalkBuilder;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -56,6 +57,78 @@ pub enum WalkMode<'a> {
     All,
     Staged,
     Diff(&'a str),
+}
+
+/// Collect exact added/modified line ranges `(start, end)` per relative file path from `git diff -U0`.
+/// Used by `--changed-lines-only` ("Clean as You Code" PR mode).
+pub fn collect_changed_line_ranges(
+    root: &Path,
+    mode: &WalkMode<'_>,
+) -> Result<HashMap<String, Vec<(usize, usize)>>, String> {
+    let args: Vec<String> = match mode {
+        WalkMode::All => return Ok(HashMap::new()),
+        WalkMode::Staged => vec![
+            "diff".into(),
+            "--cached".into(),
+            "-U0".into(),
+            "--no-color".into(),
+            "--relative".into(),
+        ],
+        WalkMode::Diff(base) => {
+            if base.starts_with('-') {
+                return Err(format!("invalid --diff ref `{base}`"));
+            }
+            vec![
+                "diff".into(),
+                "-U0".into(),
+                "--no-color".into(),
+                "--relative".into(),
+                format!("{base}...HEAD"),
+            ]
+        }
+    };
+
+    let output = Command::new("git")
+        .args(&args)
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("failed to run git diff -U0: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("git diff -U0 failed: {}", stderr.trim()));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut map: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+    let mut cur_file: Option<String> = None;
+
+    for line in stdout.lines() {
+        if let Some(rest) = line.strip_prefix("+++ b/") {
+            cur_file = Some(rest.trim().replace('\\', "/"));
+        } else if line.starts_with("+++ /dev/null") {
+            cur_file = None;
+        } else if line.starts_with("@@ ") {
+            let Some(ref file) = cur_file else {
+                continue;
+            };
+            // Parse `+start` or `+start,count` inside `@@ -a,b +start,count @@`
+            if let Some(plus_part) = line.split_whitespace().find(|tok| tok.starts_with('+')) {
+                let spec = &plus_part[1..];
+                let (start, count) = match spec.split_once(',') {
+                    Some((s, c)) => (s.parse::<usize>().unwrap_or(0), c.parse::<usize>().unwrap_or(0)),
+                    None => (spec.parse::<usize>().unwrap_or(0), 1),
+                };
+                if start > 0 && count > 0 {
+                    map.entry(file.clone())
+                        .or_default()
+                        .push((start, start + count - 1));
+                }
+            }
+        }
+    }
+
+    Ok(map)
 }
 
 pub fn collect_files(

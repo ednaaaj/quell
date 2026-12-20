@@ -83,6 +83,11 @@ Parsed natively in Rust via `oxc_parser` on `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`
 | `JS026` | High | Security | Path traversal in `fs.*` calls with `req.params`/`req.query`/`req.body` |
 | `JS027` | High | Smell | Conditional React Hook call inside `if`/loop (Rules of Hooks) |
 | `JS028` | Medium | Smell | React `useEffect()` missing dependency array |
+| `TAINT001` | Critical | Security | Intra-function taint: untrusted input (`req.query`/`body`/`params`) flows into `exec()` / `execSync()` |
+| `TAINT002` | Critical | Security | Intra-function taint: untrusted input flows into `.query()` / `.execute()` SQL sink |
+| `TAINT003` | Critical | Security | Intra-function taint: untrusted input flows into `.innerHTML` / `.outerHTML` XSS sink |
+| `TAINT004` | High | Security | Intra-function taint: untrusted input flows into `.redirect()` (Open Redirect) or `fs.*` (Path Traversal) |
+| `TAINT005` | High | Security | Intra-function taint: untrusted input flows into `fetch()` / `axios.get()` (SSRF) |
 
 ### Complexity & Code Smells
 | Rule ID | Severity | What It Detects |

@@ -91,6 +91,18 @@ struct Cli {
     /// Opt-in dependency CVE audit across lockfiles (npm, Composer, Python, Cargo, Go, Maven) via OSV.dev
     #[arg(long)]
     audit_deps: bool,
+
+    /// With --diff or --staged, only report findings on lines added or modified in the diff ("Clean as You Code")
+    #[arg(long)]
+    changed_lines_only: bool,
+
+    /// Ignore existing findings listed in this baseline JSON file (fail only on NEW issues)
+    #[arg(long, value_name = "FILE")]
+    baseline: Option<PathBuf>,
+
+    /// Write current findings to a baseline JSON file for future ratchet comparisons
+    #[arg(long, value_name = "FILE")]
+    write_baseline: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -207,6 +219,12 @@ fn run() -> Result<bool, String> {
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
 
+    let changed_ranges = if cli.changed_lines_only {
+        Some(walker::collect_changed_line_ranges(&root, &mode)?)
+    } else {
+        None
+    };
+
     let files = walker::collect_files(&root, mode, &config)?;
     let secret_engine = SecretEngine::new(&config.custom_rules);
     let lang_engine = lang_checks::LangEngine::new();
@@ -274,6 +292,47 @@ fn run() -> Result<bool, String> {
             dep_findings.retain(|f| !disabled_set.contains(&f.rule_id.to_ascii_uppercase()));
         }
         findings.extend(dep_findings);
+    }
+
+    // Optional --changed-lines-only ("Clean as You Code") filter
+    if let Some(ref range_map) = changed_ranges {
+        findings.retain(|f| {
+            range_map
+                .get(&f.file)
+                .map(|ranges| ranges.iter().any(|&(s, e)| f.line >= s && f.line <= e))
+                .unwrap_or(false)
+        });
+    }
+
+    // Optional --write-baseline snapshot (before filtering by existing baseline)
+    if let Some(ref out_base) = cli.write_baseline {
+        let fps: Vec<String> = findings.iter().map(finding_fingerprint).collect();
+        let payload = serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "fingerprints": fps
+        });
+        let raw = serde_json::to_string_pretty(&payload)
+            .map_err(|e| format!("failed to serialize baseline: {e}"))?;
+        std::fs::write(out_base, format!("{raw}\n"))
+            .map_err(|e| format!("failed to write baseline {}: {e}", out_base.display()))?;
+    }
+
+    // Optional --baseline ratchet filter (ignore known baseline fingerprints)
+    if let Some(ref base_path) = cli.baseline {
+        let raw = std::fs::read_to_string(base_path)
+            .map_err(|e| format!("failed to read baseline {}: {e}", base_path.display()))?;
+        let val: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|e| format!("invalid baseline JSON {}: {e}", base_path.display()))?;
+        let known: std::collections::HashSet<String> = val
+            .get("fingerprints")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|s| s.as_str().map(|x| x.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        findings.retain(|f| !known.contains(&finding_fingerprint(f)));
     }
 
     // Sort findings: highest severity first, then file & line
@@ -383,4 +442,8 @@ fn run() -> Result<bool, String> {
     }
 
     Ok(quality_gate.passed)
+}
+
+fn finding_fingerprint(f: &Finding) -> String {
+    format!("{}|{}|{}", f.rule_id, f.file, f.snippet.trim())
 }

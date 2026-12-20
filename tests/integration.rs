@@ -909,6 +909,123 @@ func handler(w http.ResponseWriter, r *http.Request) {
 }
 
 #[test]
+fn test_js_taint_tracking_propagation_and_sanitizers() {
+    let dir = make_temp_dir("taint_js");
+    fs::write(
+        dir.join("tainted.ts"),
+        r#"
+import fs from "fs";
+import path from "path";
+import { exec } from "child_process";
+
+export function vulnerable(req: any, res: any, db: any, el: HTMLElement) {
+  const { next, cmd, file, url, html } = req.query;
+  const fullCmd = "echo " + cmd;
+  exec(fullCmd);
+  const sql = "SELECT * FROM users WHERE id = " + next;
+  db.query(sql);
+  el.innerHTML = html;
+  res.redirect(next);
+  fs.readFileSync(file);
+  return fetch(url);
+}
+
+export function sanitized(req: any, res: any) {
+  const safeFile = path.basename(req.query.file);
+  const safeNext = encodeURIComponent(req.query.next);
+  res.redirect(safeNext);
+  return fs.readFileSync(safeFile);
+}
+"#,
+    )
+    .unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+    let ids = rule_ids(&report);
+    for expected in ["TAINT001", "TAINT002", "TAINT003", "TAINT004", "TAINT005"] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
+    }
+    // Verify sanitized() lines (18-23) produced ZERO TAINT findings
+    let sanitized_taints: Vec<&Value> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| {
+            f["rule_id"].as_str().unwrap_or("").starts_with("TAINT")
+                && f["line"].as_u64().unwrap_or(0) >= 18
+        })
+        .collect();
+    assert_eq!(sanitized_taints.len(), 0, "sanitized() should have 0 TAINT findings: {sanitized_taints:?}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_changed_lines_only_and_baseline_ratchet() {
+    let dir = make_temp_dir("new_code_ratchet");
+    let run_git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .expect("git cmd");
+        assert!(out.status.success(), "git {:?} failed", args);
+    };
+
+    run_git(&["init"]);
+    run_git(&["config", "user.email", "test@example.com"]);
+    run_git(&["config", "user.name", "test"]);
+
+    // Legacy file with an existing eval() on line 2
+    fs::write(dir.join("legacy.ts"), "export function old(x: string) {\n  eval(x);\n}\n").unwrap();
+    run_git(&["add", "legacy.ts"]);
+    run_git(&["commit", "-m", "legacy"]);
+
+    // 1. Add a clean line on line 4 and stage -> --changed-lines-only must PASS (ignores legacy line 2!)
+    fs::write(
+        dir.join("legacy.ts"),
+        "export function old(x: string) {\n  eval(x);\n}\nexport const cleanAdded = 1;\n",
+    )
+    .unwrap();
+    run_git(&["add", "legacy.ts"]);
+
+    let (code_clean, rep_clean) = run_quell_json(&dir, &["--staged", "--changed-lines-only"]);
+    assert_eq!(code_clean, 0, "clean edit with --changed-lines-only should pass: {rep_clean}");
+    assert_eq!(rep_clean["findings"].as_array().unwrap().len(), 0);
+
+    // 2. Add a NEW eval() on line 5 and stage -> --changed-lines-only must FAIL and flag ONLY line 5
+    fs::write(
+        dir.join("legacy.ts"),
+        "export function old(x: string) {\n  eval(x);\n}\nexport function added(y: string) {\n  eval(y);\n}\n",
+    )
+    .unwrap();
+    run_git(&["add", "legacy.ts"]);
+
+    let (code_new, rep_new) = run_quell_json(&dir, &["--staged", "--changed-lines-only"]);
+    assert_eq!(code_new, 1);
+    let findings = rep_new["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["line"].as_u64(), Some(5));
+
+    // 3. Baseline ratchet: write baseline, re-scan passes; add new issue fails
+    let base_path = dir.join("quell-baseline.json");
+    let base_str = base_path.to_string_lossy().to_string();
+    let (_c1, _) = run_quell_json(&dir, &["--write-baseline", &base_str]);
+    assert!(base_path.exists());
+
+    let (code_base_pass, rep_base_pass) = run_quell_json(&dir, &["--baseline", &base_str]);
+    assert_eq!(code_base_pass, 0, "matching baseline must pass: {rep_base_pass}");
+
+    fs::write(dir.join("brand_new.ts"), "export function boom(z: string) { eval(z); }\n").unwrap();
+    let (code_base_fail, rep_base_fail) = run_quell_json(&dir, &["--baseline", &base_str]);
+    assert_eq!(code_base_fail, 1, "new issue beyond baseline must fail");
+    assert_eq!(rep_base_fail["findings"].as_array().unwrap().len(), 1);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn test_clean_repo_passes_and_generates_html_and_sarif() {
     let dir = make_temp_dir("clean_reports");
     fs::write(

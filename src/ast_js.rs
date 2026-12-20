@@ -112,6 +112,7 @@ struct FnFrame {
     complexity: usize,
     max_nesting: usize,
     base_nesting: usize,
+    tainted_vars: std::collections::HashMap<String, String>,
 }
 
 struct JsAnalyzer<'a> {
@@ -223,7 +224,43 @@ impl<'a> JsAnalyzer<'a> {
             complexity: 1,
             max_nesting: 0,
             base_nesting: self.nesting,
+            tainted_vars: std::collections::HashMap::new(),
         });
+    }
+
+    fn mark_tainted(&mut self, var: &str, source: String) {
+        if let Some(frame) = self.fn_stack.last_mut() {
+            frame.tainted_vars.insert(var.to_string(), source);
+        }
+    }
+
+    fn clear_taint(&mut self, var: &str) {
+        if let Some(frame) = self.fn_stack.last_mut() {
+            frame.tainted_vars.remove(var);
+        }
+    }
+
+    fn expr_taint_source(&self, expr: &Expression<'_>) -> Option<(String, String)> {
+        if expr_is_sanitized(expr) {
+            return None;
+        }
+        if expr_reads_req_input(expr) {
+            return Some(("request input".to_string(), "req.query/params/body".to_string()));
+        }
+        // Check direct browser untrusted sources (location.search / location.hash)
+        if let Expression::StaticMemberExpression(mem) = expr {
+            if matches!(mem.property.name.as_str(), "search" | "hash") {
+                if let Expression::Identifier(id) = &mem.object {
+                    if id.name.as_str() == "location" {
+                        return Some(("location".to_string(), format!("location.{}", mem.property.name.as_str())));
+                    }
+                }
+            }
+        }
+        // Check propagated tainted variables in current (or enclosing) function frames
+        let mut found_ident = None;
+        collect_first_tainted_ident(expr, &self.fn_stack, &mut found_ident);
+        found_ident
     }
 
     fn check_unreachable(&mut self, stmts: &[Statement<'_>]) {
@@ -670,6 +707,31 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
     }
 
     fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
+        // Track intra-function taint propagation (including destructuring: `const { next } = req.query`)
+        if let Some(init) = &it.init {
+            if let Some((_v, src)) = self.expr_taint_source(init) {
+                match &it.id {
+                    BindingPattern::BindingIdentifier(id) => {
+                        self.mark_tainted(id.name.as_str(), src);
+                    }
+                    BindingPattern::ObjectPattern(obj) => {
+                        for prop in &obj.properties {
+                            if let BindingPattern::BindingIdentifier(id) = &prop.value {
+                                self.mark_tainted(id.name.as_str(), src.clone());
+                            }
+                        }
+                    }
+                    BindingPattern::ArrayPattern(arr) => {
+                        for elem in &arr.elements {
+                            if let ArrayPatternElement::BindingIdentifier(id) = elem {
+                                self.mark_tainted(id.name.as_str(), src.clone());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         // JS023: Math.random() assigned to security/token/otp/secret variable
         if let BindingPattern::BindingIdentifier(id) = &it.id {
             let name = id.name.as_str().to_ascii_lowercase();
@@ -810,20 +872,46 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                 }
                 "setInterval" => self.set_interval_offsets.push(it.span.start),
                 "clearInterval" => self.has_clear_interval = true,
-                "exec" | "execSync" => {
-                    if let Some(Expression::TemplateLiteral(tpl)) =
-                        it.arguments.first().and_then(|a| a.as_expression())
-                    {
-                        if !tpl.expressions.is_empty() {
+                "fetch" => {
+                    // TAINT005: fetch(taintedUrl) SSRF
+                    if let Some(arg) = it.arguments.first().and_then(|a| a.as_expression()) {
+                        if let Some((var, src)) = self.expr_taint_source(arg) {
                             self.push_finding(
-                                "JS011",
-                                "Command Injection Risk (exec)",
-                                format!("Interpolating variables into `{}` risks OS command injection.", id.name.as_str()),
+                                "TAINT005",
+                                "Tainted SSRF Sink (fetch)",
+                                format!("Tainted variable `{var}` (from `{src}`) flows into `fetch()` URL."),
                                 Severity::High,
                                 Category::Security,
                                 it.span.start,
-                                "Use `execFile`/`spawn` with an argument array instead of shell interpolation.",
+                                "Allowlist permitted hostnames/schemes and block internal/metadata IPs (169.254.169.254).",
                             );
+                        }
+                    }
+                }
+                "exec" | "execSync" => {
+                    if let Some(arg) = it.arguments.first().and_then(|a| a.as_expression()) {
+                        if let Some((var, src)) = self.expr_taint_source(arg) {
+                            self.push_finding(
+                                "TAINT001",
+                                "Tainted Command Injection Sink",
+                                format!("Tainted variable `{var}` (from `{src}`) flows into `{}`().", id.name.as_str()),
+                                Severity::Critical,
+                                Category::Security,
+                                it.span.start,
+                                "Use `execFile`/`spawn` with an argument array and strict allowlist validation.",
+                            );
+                        } else if let Expression::TemplateLiteral(tpl) = arg {
+                            if !tpl.expressions.is_empty() {
+                                self.push_finding(
+                                    "JS011",
+                                    "Command Injection Risk (exec)",
+                                    format!("Interpolating variables into `{}` risks OS command injection.", id.name.as_str()),
+                                    Severity::High,
+                                    Category::Security,
+                                    it.span.start,
+                                    "Use `execFile`/`spawn` with an argument array instead of shell interpolation.",
+                                );
+                            }
                         }
                     }
                 }
@@ -892,26 +980,33 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
             } else if prop == "clearInterval" {
                 self.has_clear_interval = true;
             } else if prop == "redirect" {
-                // JS021: Open Redirect via res.redirect(req.query.* / req.body.* / req.params.*)
-                if it
-                    .arguments
-                    .iter()
-                    .filter_map(|a| a.as_expression())
-                    .any(expr_reads_req_input)
-                {
-                    self.push_finding(
-                        "JS021",
-                        "Open Redirect via Unvalidated Request Input",
-                        "Passing `req.query`/`req.params`/`req.body` directly to `.redirect()` enables phishing redirects."
-                            .to_string(),
-                        Severity::High,
-                        Category::Security,
-                        it.span.start,
-                        "Validate redirect targets against an allowlist of relative paths or trusted domains.",
-                    );
+                // JS021 / TAINT004: Open Redirect via direct req.* or propagated tainted variable
+                if let Some(arg) = it.arguments.first().and_then(|a| a.as_expression()) {
+                    if expr_reads_req_input(arg) {
+                        self.push_finding(
+                            "JS021",
+                            "Open Redirect via Unvalidated Request Input",
+                            "Passing `req.query`/`req.params`/`req.body` directly to `.redirect()` enables phishing redirects."
+                                .to_string(),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Validate redirect targets against an allowlist of relative paths or trusted domains.",
+                        );
+                    } else if let Some((var, src)) = self.expr_taint_source(arg) {
+                        self.push_finding(
+                            "TAINT004",
+                            "Tainted Open Redirect",
+                            format!("Tainted variable `{var}` (from `{src}`) flows into `.redirect()` without validation."),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Validate redirect URLs against an allowlist of safe relative paths or trusted hosts.",
+                        );
+                    }
                 }
             } else if matches!(prop, "readFile" | "readFileSync" | "writeFile" | "writeFileSync" | "unlink" | "unlinkSync") {
-                // JS026: Path Traversal in fs.* with req.params/req.query/req.body
+                // JS026 / TAINT004: Path Traversal via direct req.* or propagated tainted variable
                 if let Some(arg) = it.arguments.first().and_then(|a| a.as_expression()) {
                     if expr_reads_req_input(arg) {
                         self.push_finding(
@@ -923,6 +1018,50 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                             it.span.start,
                             "Resolve with `path.resolve(baseDir, name)` and verify `.startsWith(baseDir + path.sep)`.",
                         );
+                    } else if let Some((var, src)) = self.expr_taint_source(arg) {
+                        self.push_finding(
+                            "TAINT004",
+                            "Tainted Path Traversal",
+                            format!("Tainted variable `{var}` (from `{src}`) flows into `.{prop}()` without `path.basename()` or base-dir containment."),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Sanitize with `path.basename()` or verify `path.resolve(baseDir, input).startsWith(baseDir + path.sep)`.",
+                        );
+                    }
+                }
+            } else if matches!(prop, "query" | "execute") {
+                // TAINT002: Tainted variable flowing into db.query(tainted) / db.execute(tainted)
+                if let Some(arg) = it.arguments.first().and_then(|a| a.as_expression()) {
+                    if let Some((var, src)) = self.expr_taint_source(arg) {
+                        self.push_finding(
+                            "TAINT002",
+                            "Tainted SQL Query Sink",
+                            format!("Tainted variable `{var}` (from `{src}`) flows into `.{prop}()` risking SQL injection."),
+                            Severity::Critical,
+                            Category::Security,
+                            it.span.start,
+                            "Pass untrusted values as parameterized query bindings instead of building the SQL string.",
+                        );
+                    }
+                }
+            } else if prop == "get" || prop == "post" {
+                // TAINT005: axios.get(tainted) / axios.post(tainted) SSRF
+                if let Expression::Identifier(obj) = &mem.object {
+                    if obj.name.as_str() == "axios" {
+                        if let Some(arg) = it.arguments.first().and_then(|a| a.as_expression()) {
+                            if let Some((var, src)) = self.expr_taint_source(arg) {
+                                self.push_finding(
+                                    "TAINT005",
+                                    "Tainted SSRF Sink (axios)",
+                                    format!("Tainted variable `{var}` (from `{src}`) flows into `axios.{prop}()` URL."),
+                                    Severity::High,
+                                    Category::Security,
+                                    it.span.start,
+                                    "Validate and allowlist target hostnames (blocking private/metadata IP ranges).",
+                                );
+                            }
+                        }
                     }
                 }
             } else if prop == "postMessage" {
@@ -1142,6 +1281,14 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
     }
 
     fn visit_assignment_expression(&mut self, it: &AssignmentExpression<'a>) {
+        // Track taint reassignment / sanitization on simple variables (`x = sanitize(x)` clears taint)
+        if let AssignmentTarget::AssignmentTargetIdentifier(id) = &it.left {
+            if let Some((_v, src)) = self.expr_taint_source(&it.right) {
+                self.mark_tainted(id.name.as_str(), src);
+            } else {
+                self.clear_taint(id.name.as_str());
+            }
+        }
         if let AssignmentTarget::StaticMemberExpression(mem) = &it.left {
             let prop = mem.property.name.as_str();
             if prop == "__proto__" {
@@ -1163,15 +1310,27 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                     Expression::StringLiteral(s) if s.value.as_str() == Some("")
                 );
                 if !is_empty_str {
-                    self.push_finding(
-                        "JS002",
-                        "DOM XSS Sink (innerHTML)",
-                        format!("Assigning to `.{prop}` can introduce Cross-Site Scripting (XSS)."),
-                        Severity::High,
-                        Category::Security,
-                        it.span.start,
-                        "Use `.textContent` or sanitize HTML with DOMPurify before rendering.",
-                    );
+                    if let Some((var, src)) = self.expr_taint_source(&it.right) {
+                        self.push_finding(
+                            "TAINT003",
+                            "Tainted DOM XSS Sink",
+                            format!("Tainted variable `{var}` (from `{src}`) flows into `.{prop}` without sanitization."),
+                            Severity::Critical,
+                            Category::Security,
+                            it.span.start,
+                            "Use `.textContent` or sanitize with `DOMPurify.sanitize()` before assigning.",
+                        );
+                    } else {
+                        self.push_finding(
+                            "JS002",
+                            "DOM XSS Sink (innerHTML)",
+                            format!("Assigning to `.{prop}` can introduce Cross-Site Scripting (XSS)."),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Use `.textContent` or sanitize HTML with DOMPurify before rendering.",
+                        );
+                    }
                 }
             }
         }
@@ -1320,6 +1479,93 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                 "Use `https://` to protect data in transit.",
             );
         }
+    }
+}
+
+fn expr_is_sanitized(expr: &Expression<'_>) -> bool {
+    const SANITIZERS: &[&str] = &[
+        "sanitize",
+        "sanitizehtml",
+        "escapehtml",
+        "encodeuricomponent",
+        "encodeuri",
+        "parseint",
+        "parsefloat",
+        "number",
+        "boolean",
+        "basename",
+        "escape",
+        "purify",
+    ];
+    match expr.without_parentheses() {
+        Expression::CallExpression(call) => {
+            let name = match &call.callee {
+                Expression::Identifier(id) => Some(id.name.as_str()),
+                Expression::StaticMemberExpression(mem) => Some(mem.property.name.as_str()),
+                _ => None,
+            };
+            name.map(|n| {
+                let l = n.to_ascii_lowercase();
+                SANITIZERS.iter().any(|&s| l == s || l.starts_with("sanitize"))
+            })
+            .unwrap_or(false)
+        }
+        _ => false,
+    }
+}
+
+fn collect_first_tainted_ident(
+    expr: &Expression<'_>,
+    stack: &[FnFrame],
+    out: &mut Option<(String, String)>,
+) {
+    if out.is_some() || expr_is_sanitized(expr) {
+        return;
+    }
+    match expr.without_parentheses() {
+        Expression::Identifier(id) => {
+            let name = id.name.as_str();
+            for frame in stack.iter().rev() {
+                if let Some(src) = frame.tainted_vars.get(name) {
+                    *out = Some((name.to_string(), src.clone()));
+                    return;
+                }
+            }
+        }
+        Expression::StaticMemberExpression(mem) => {
+            collect_first_tainted_ident(&mem.object, stack, out);
+        }
+        Expression::ComputedMemberExpression(mem) => {
+            collect_first_tainted_ident(&mem.object, stack, out);
+        }
+        Expression::TemplateLiteral(t) => {
+            for e in &t.expressions {
+                collect_first_tainted_ident(e, stack, out);
+            }
+        }
+        Expression::BinaryExpression(b) => {
+            collect_first_tainted_ident(&b.left, stack, out);
+            collect_first_tainted_ident(&b.right, stack, out);
+        }
+        Expression::CallExpression(c) => {
+            if let Expression::StaticMemberExpression(mem) = &c.callee {
+                collect_first_tainted_ident(&mem.object, stack, out);
+            }
+            for a in &c.arguments {
+                if let Some(e) = a.as_expression() {
+                    collect_first_tainted_ident(e, stack, out);
+                }
+            }
+        }
+        Expression::ConditionalExpression(c) => {
+            collect_first_tainted_ident(&c.consequent, stack, out);
+            collect_first_tainted_ident(&c.alternate, stack, out);
+        }
+        Expression::LogicalExpression(l) => {
+            collect_first_tainted_ident(&l.left, stack, out);
+            collect_first_tainted_ident(&l.right, stack, out);
+        }
+        _ => {}
     }
 }
 

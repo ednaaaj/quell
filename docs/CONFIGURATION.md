@@ -139,6 +139,9 @@ npx -y quell-scan --diff origin/main --coverage coverage/lcov.info --fail-on med
 | `--config <FILE>` | `quell --config ci/quell.json` | Use an explicit config file path |
 | `--coverage <FILE>` | `quell --coverage coverage/lcov.info` | Import `lcov.info` line coverage into summary, HTML, and Quality Gate |
 | `--audit-deps` | `quell --audit-deps` | Enable opt-in lockfile CVE audit via OSV.dev (`DEP003`) |
+| `--changed-lines-only` | `quell --diff origin/main --changed-lines-only` | Only report findings on lines added/modified in the diff ("Clean as You Code") |
+| `--baseline <FILE>` | `quell --baseline quell-baseline.json` | Ignore known baseline findings; fail CI only on newly introduced issues |
+| `--write-baseline <FILE>` | `quell --write-baseline quell-baseline.json` | Snapshot current finding fingerprints into a baseline JSON file |
 | `--project-key <KEY>` | `quell --project-key org:web` | Override `project_key` metadata |
 | `--project-name <NAME>` | `quell --project-name web` | Override `project_name` metadata |
 | `--disable-rule <IDS>` | `quell --disable-rule JS109,JS120` | Comma-separated rule IDs to disable for this run |
