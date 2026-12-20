@@ -17,6 +17,12 @@ Catch leaked secrets, security bugs, and duplicated code locally before they rea
 - **Duplicate code viewer** — highlights copied blocks side-by-side and points out functions you can reuse.
 - **One-click AI fix prompts** — select one or more issues in the HTML report and copy a ready-to-paste prompt with exact file paths, code, and fix steps.
 
+## Documentation
+
+- **[Rules Reference (`docs/RULES.md`)](docs/RULES.md)** — full list of all 145+ checks across secrets/PCI, JS/TS/React AST, Python, Go, Rust, Java, PHP, IaC, dependencies, duplication, and coverage.
+- **[Configuration & CLI Guide (`docs/CONFIGURATION.md`)](docs/CONFIGURATION.md)** — `quell.json` schema, strict production preset, CLI flags, env vars, inline suppressions, and exit codes.
+- **[CI/CD Templates (`templates/`)](templates/)** — drop-in configs for GitLab CI, GitHub Actions, Jenkins, Bitbucket, CircleCI, and Azure DevOps.
+
 ## Installation
 
 ### Via npm (Recommended)
