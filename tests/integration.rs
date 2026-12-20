@@ -682,6 +682,117 @@ export function badAst(input: string, obj: Record<string, unknown>, mode: number
 }
 
 #[test]
+fn test_opt_in_audit_deps_all_ecosystems_and_disabled_by_default() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    let dir = make_temp_dir("audit_deps");
+    // 1. npm (package-lock.json)
+    fs::write(
+        dir.join("package-lock.json"),
+        r#"{"lockfileVersion":3,"packages":{"node_modules/lodash":{"version":"4.17.20"}}}"#,
+    )
+    .unwrap();
+    // 2. PHP Composer (composer.lock)
+    fs::write(
+        dir.join("composer.lock"),
+        r#"{"packages":[{"name":"symfony/http-kernel","version":"v5.4.0"}]}"#,
+    )
+    .unwrap();
+    // 3. Python (requirements.txt)
+    fs::write(dir.join("requirements.txt"), "django==3.2.0\n").unwrap();
+    // 4. Rust (Cargo.lock)
+    fs::write(
+        dir.join("Cargo.lock"),
+        "[[package]]\nname = \"openssl\"\nversion = \"0.10.30\"\n",
+    )
+    .unwrap();
+    // 5. Go (go.mod)
+    fs::write(
+        dir.join("go.mod"),
+        "module example.com/app\ngo 1.22\nrequire golang.org/x/net v0.10.0\n",
+    )
+    .unwrap();
+    // 6. Java (pom.xml)
+    fs::write(
+        dir.join("pom.xml"),
+        "<project><dependencies><dependency><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-core</artifactId><version>2.14.1</version></dependency></dependencies></project>\n",
+    )
+    .unwrap();
+
+    // Default run: audit_deps is OFF, so 0 DEP003 findings and no network call
+    let (code_off, rep_off) = run_quell_json(&dir, &[]);
+    assert_eq!(code_off, 0, "default scan must not audit deps or fail");
+    assert!(!rule_ids(&rep_off).contains(&"DEP003".to_string()));
+
+    // Start local mock OSV batch server returning 1 advisory for every queried package
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 8192];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("{}");
+            let parsed: Value = serde_json::from_str(body_str).unwrap_or_default();
+            let count = parsed["queries"].as_array().map(|a| a.len()).unwrap_or(0);
+            let results: Vec<Value> = (0..count)
+                .map(|i| serde_json::json!({ "vulns": [{ "id": format!("GHSA-test-{i:04}") }] }))
+                .collect();
+            let resp_body = serde_json::json!({ "results": results }).to_string();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                resp_body.len(),
+                resp_body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    // Enable via quell.json ("audit_deps": true)
+    fs::write(dir.join("quell.json"), r#"{ "audit_deps": true }"#).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_quell");
+    let out = Command::new(bin)
+        .arg(&dir)
+        .arg("--json")
+        .arg("--no-html")
+        .env("QUELL_OSV_URL", format!("http://{addr}/v1/querybatch"))
+        .output()
+        .expect("run quell with audit_deps");
+    let _ = server.join();
+
+    assert_eq!(out.status.code(), Some(1), "DEP003 high findings must fail quality gate");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    let dep003: Vec<&Value> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule_id"].as_str() == Some("DEP003"))
+        .collect();
+
+    assert_eq!(dep003.len(), 6, "expected 6 DEP003 findings across all 6 ecosystems, got: {dep003:?}");
+    let all_msgs: String = dep003
+        .iter()
+        .map(|f| f["message"].as_str().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for expected_pkg in [
+        "lodash@4.17.20",
+        "symfony/http-kernel@5.4.0",
+        "django@3.2.0",
+        "openssl@0.10.30",
+        "golang.org/x/net@v0.10.0",
+        "org.apache.logging.log4j:log4j-core@2.14.1",
+    ] {
+        assert!(all_msgs.contains(expected_pkg), "missing {expected_pkg} in:\n{all_msgs}");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn test_clean_repo_passes_and_generates_html_and_sarif() {
     let dir = make_temp_dir("clean_reports");
     fs::write(

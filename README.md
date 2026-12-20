@@ -105,6 +105,7 @@ Create an optional `quell.json` (or `.quellrc.json`) in your project root:
   "max_function_lines": 80,
   "max_nesting": 4,
   "min_duplicate_lines": 8,
+  "audit_deps": false,
   "quality_gate": {
     "max_secrets": 0,
     "max_critical": 0,

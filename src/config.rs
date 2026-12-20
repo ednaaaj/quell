@@ -55,6 +55,7 @@ pub struct QuellConfig {
     pub max_function_lines: usize,
     pub max_nesting: usize,
     pub min_duplicate_lines: usize,
+    pub audit_deps: bool,
     pub quality_gate: QualityGateConfig,
     pub custom_rules: Vec<CustomSecretRule>,
 }
@@ -71,6 +72,7 @@ impl Default for QuellConfig {
             max_function_lines: 80,
             max_nesting: 4,
             min_duplicate_lines: 8,
+            audit_deps: false,
             quality_gate: QualityGateConfig::default(),
             custom_rules: vec![],
         }

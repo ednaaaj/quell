@@ -87,6 +87,10 @@ struct Cli {
     /// Generate a starter quell.json config file in the target directory and exit
     #[arg(long)]
     init: bool,
+
+    /// Opt-in dependency CVE audit across lockfiles (npm, Composer, Python, Cargo, Go, Maven) via OSV.dev
+    #[arg(long)]
+    audit_deps: bool,
 }
 
 fn main() -> ExitCode {
@@ -197,6 +201,12 @@ fn run() -> Result<bool, String> {
         WalkMode::All
     };
 
+    let audit_deps = cli.audit_deps
+        || config.audit_deps
+        || std::env::var("QUELL_AUDIT_DEPS")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+
     let files = walker::collect_files(&root, mode, &config)?;
     let secret_engine = SecretEngine::new(&config.custom_rules);
     let lang_engine = lang_checks::LangEngine::new();
@@ -256,6 +266,14 @@ fn run() -> Result<bool, String> {
     for (ff, fm) in per_file {
         findings.extend(ff);
         file_metrics.push(fm);
+    }
+
+    if audit_deps {
+        let mut dep_findings = deps::audit_dependencies(&root, &config)?;
+        if !disabled_set.is_empty() {
+            dep_findings.retain(|f| !disabled_set.contains(&f.rule_id.to_ascii_uppercase()));
+        }
+        findings.extend(dep_findings);
     }
 
     // Sort findings: highest severity first, then file & line
