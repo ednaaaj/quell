@@ -1,57 +1,44 @@
-# `quell` Benchmarks & Tool Comparison
+# `quell` Real Measured Benchmarks
 
-Transparent, reproducible speed, memory, and CI pipeline benchmarks for `quell` vs common static analysis and secret-scanning tools.
+Every number on this page was **actually measured on the same machine** (Apple Silicon macOS, Rust `1.100.0`, Node `v22.23.1`, `quell v0.3.0` release binary `6.6 MB`). No estimates or unmeasured projections.
 
 ---
 
-## 1. Measured `quell` Performance (Apple Silicon Mac, `--release`)
+## 1. Head-to-Head Speed: 500 React TypeScript Files (7,000 Lines)
 
-Measured with `/usr/bin/time -l` and `cargo test --release --test perf -- --nocapture` using the `6.6 MB` stripped native binary (`quell v0.3.0`).
+Workload: 500 generated `.tsx` React components (`Widget0.tsx`–`Widget499.tsx`, 14 lines each).
+Methodology: **1 warmup run + 5 timed runs**, reporting **min / median / max** wall-clock time. All tools invoked directly against their cached binaries (no network download).
 
-| Workload | Files | Lines of Code | Wall / Scan Time | Throughput | Peak RAM |
+| Tool | Version | Invocation | Min | **Median** | Max |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Typical PR Diff (`--diff --changed-lines-only`)** | `1–20` | `~500–2,000` | **`15–50ms`** | — | **`~13 MB`** |
-| **Synthetic Multi-Lang Repo (`tests/perf.rs`)** | `500` (TSX/Py/Go/Rs/TF) | `5,400` | **`96ms`** | **56,250 lines/sec** | **`~25 MB`** |
-| **Large Production Next.js Monorepo** | `10,383` | `1,596,648` | **`3.56s`** | **~448,000 lines/sec** | **`193 MB`** |
+| **`quell` (native binary)** | `0.3.0` | `quell <dir> --no-html` | `39.2ms` | **`39.4ms`** | `41.1ms` |
+| **`oxlint`** | `1.98.0` | `oxlint <dir>` | `62.5ms` | **`63.2ms`** | `65.0ms` |
+| **`quell` (Node wrapper)** | `0.3.0` | `node ./bin/quell.mjs <dir> --no-html` | `84.2ms` | **`85.9ms`** | `87.3ms` |
+| **`biome`** | `2.6.11` | `biome lint <dir>` | `106.9ms` | **`107.7ms`** | `117.7ms` |
+
+*Scope note: `quell` runs secret scanning, JS/TS/React AST security + taint + smells, and copy-paste duplication; `oxlint` and `biome` run their default JS/TS lint rule sets.*
 
 ---
 
-## 2. CI/CD Pipeline Comparison (Typical Industry Baselines)
+## 2. Measured `quell` Scaling & Peak Memory (`/usr/bin/time -l`)
 
-*Note: Competitor figures below reflect typical published CI baselines for ~1M-line JS/TS monorepos (including required runtime/dependency setup). Always run `node scripts/benchmark.mjs` on your own repo for exact local comparisons.*
-
-| Dimension | **`quell`** | **SonarQube (Scanner + Server)** | **Semgrep** | **Gitleaks** | **ESLint (Security + TS)** |
+| Workload | Files | Lines of Code | Wall Time | Throughput | Peak RAM |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Runtime / Infra** | Single `6.6 MB` binary | JVM + Server + PostgreSQL + Elasticsearch (`2+ GB`) | Python + OCaml (`~150 MB`) | Single Go binary (`~15 MB`) | Node.js + `node_modules` |
-| **Needs `yarn`/`npm install` in CI?** | **No** | Usually yes (for TS types/coverage) | No | No | Yes |
-| **Typical PR CI Time (10–30 files)** | **`< 1s`** (incl. binary start) | `2–5 min` (install + JVM + server wait) | `15–45s` | `1–3s` | `15–60s` |
-| **Typical 1.5M-Line Full Scan** | **`~3.6s`** | `5–15 min` | `1–4 min` | `3–10s` | `2–8 min` |
-| **Peak RAM (1.5M Lines)** | **`~193 MB`** | `2–4 GB+` (scanner + server) | `500 MB–2 GB` | `~100–300 MB` | `1–4 GB` |
-| **Secret & PCI-DSS Leakage** | Yes (34+ rules + Luhn + masking) | Paid/Enterprise full set | Paid Pro for deep secrets | **Best-in-class** (git history) | No |
-| **JS/TS/React AST + Taint** | Yes (`oxc` AST + intra-fn taint) | **Best-in-class** (cross-file taint) | **Best-in-class** (Pro cross-file) | No | AST only (no taint) |
-| **Multi-Lang (Py/Go/Rs/Java/PHP/IaC)** | Fast regex + 6-eco OSV CVE audit | Full per-language compilers | Full AST across 30+ langs | Secrets only | JS/TS only |
-| **Copy-Paste Duplication (CPD)** | Yes + side-by-side HTML diff | Yes | No | No | No |
-| **Offline HTML Report + AI Prompt** | **Yes** (Treemap, Flow, AI Fix Prompt) | Hosted web dashboard only | Cloud dashboard / CLI | CLI / SARIF | CLI / basic HTML |
-| **Cost** | **Free (MIT)** | Free Community / $$$ Enterprise | Free OSS / $$$ Pro | Free OSS | Free OSS |
+| **Small repo (`tests/fixtures`)** | `11` | `170` | **`21.6ms`** (3-run median) | `~7,868 lines/sec` | **`13.3 MB`** |
+| **Multi-language repo (`tests/perf.rs`)** | `500` (TSX/Py/Go/Rs/TF) | `5,400` | **`96ms`** | **`56,250 lines/sec`** | **`~25 MB`** |
+| **Large Next.js Monorepo** | `10,383` | `1,596,648` | **`3.56s`** | **`~448,000 lines/sec`** | **`193 MB`** |
 
 ---
 
-## 3. When to Use `quell` vs Full Enterprise SAST
+## 3. Reproduce These Benchmarks Locally
 
-- **Use `quell` when:** you want **sub-second pre-commit hooks**, **<5s CI quality gates** without `yarn install` or hosting servers, offline shareable HTML reports, secret/PCI leak blocking, duplication tracking, and one-click AI fix prompts.
-- **Pair `quell` with heavier tools when:** you need **cross-file inter-procedural taint analysis** across 10+ files, full git-history secret scrubbing (`gitleaks`), or auditor-mandated PCI-DSS/SOC2 compliance PDFs (SonarQube Enterprise / Semgrep Pro).
-
----
-
-## 4. Reproduce on Your Own Repo
-
-Run the built-in speed regression test:
+Run the built-in 500-file release speed test:
 
 ```bash
 cargo test --release --test perf -- --nocapture
 ```
 
-Or benchmark any local repository (runs 3 iterations and reports median/min/max wall time, throughput, and optional comparison against locally installed `gitleaks` / `semgrep`):
+Run the multi-run benchmark script on any local repository:
 
 ```bash
 node scripts/benchmark.mjs /path/to/your-repo

@@ -21,7 +21,7 @@ Catch leaked secrets, security bugs, and duplicated code locally before they rea
 
 - **[Rules Reference (`docs/RULES.md`)](docs/RULES.md)** — full list of all 145+ checks across secrets/PCI, JS/TS/React AST, Python, Go, Rust, Java, PHP, IaC, dependencies, duplication, and coverage.
 - **[Configuration & CLI Guide (`docs/CONFIGURATION.md`)](docs/CONFIGURATION.md)** — `quell.json` schema, strict production preset, CLI flags, env vars, inline suppressions, and exit codes.
-- **[Benchmarks & Comparison (`docs/BENCHMARKS.md`)](docs/BENCHMARKS.md)** — measured speed, RAM, throughput, and CI comparison vs SonarQube, Semgrep, Gitleaks, and ESLint.
+- **[Benchmarks (`docs/BENCHMARKS.md`)](docs/BENCHMARKS.md)** — real measured speed, RAM, throughput, and head-to-head runs vs `oxlint` and `biome`.
 - **[CI/CD Templates (`templates/`)](templates/)** — drop-in configs for GitLab CI, GitHub Actions, Jenkins, Bitbucket, CircleCI, and Azure DevOps.
 
 ## Installation
