@@ -329,6 +329,15 @@ impl SecretEngine {
                 3.3,
                 "Generate cryptographic secrets outside source control and inject via env/vault.",
             ),
+            (
+                "SEC034",
+                "Client-Exposed Public Env Secret (NEXT_PUBLIC_ / VITE_ / REACT_APP_)",
+                Severity::Critical,
+                &["NEXT_PUBLIC_", "VITE_", "REACT_APP_"],
+                r"\b((?:NEXT_PUBLIC|VITE|REACT_APP)_[A-Z0-9_]*(?:SECRET|PRIVATE_KEY|PASSWORD|ACCESS_KEY|DB_URL|DATABASE_URL|SERVICE_ROLE)[A-Z0-9_]*)\b",
+                0.0,
+                "Never prefix server secrets with `NEXT_PUBLIC_`, `VITE_`, or `REACT_APP_` — they are bundled into client-side JS.",
+            ),
         ];
 
         let mut rules = Vec::with_capacity(specs.len());

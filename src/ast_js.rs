@@ -619,12 +619,27 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
     }
 
     fn visit_object_expression(&mut self, it: &ObjectExpression<'a>) {
-        // JS119: Duplicate object literal keys
+        // JS119: Duplicate object literal keys + JS022: CORS wildcard with credentials
         let mut seen = std::collections::HashSet::new();
+        let mut has_wildcard_origin = false;
+        let mut has_credentials_true = false;
         for prop in &it.properties {
             if let ObjectPropertyKind::ObjectProperty(p) = prop {
                 if let PropertyKey::StaticIdentifier(id) = &p.key {
                     let name = id.name.as_str();
+                    if name == "origin" {
+                        if let Expression::StringLiteral(s) = &p.value {
+                            if s.value.as_str() == Some("*") {
+                                has_wildcard_origin = true;
+                            }
+                        }
+                    } else if name == "credentials" {
+                        if let Expression::BooleanLiteral(b) = &p.value {
+                            if b.value {
+                                has_credentials_true = true;
+                            }
+                        }
+                    }
                     if !seen.insert(name) {
                         self.push_finding(
                             "JS119",
@@ -638,6 +653,18 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                     }
                 }
             }
+        }
+        if has_wildcard_origin && has_credentials_true {
+            self.push_finding(
+                "JS022",
+                "Insecure CORS Wildcard With Credentials",
+                "Combining `origin: '*'` with `credentials: true` exposes authenticated endpoints to cross-origin attacks."
+                    .to_string(),
+                Severity::High,
+                Category::Security,
+                it.span.start,
+                "Specify an explicit allowlist of trusted origins when `credentials: true` is enabled.",
+            );
         }
         walk::walk_object_expression(self, it);
     }
@@ -801,6 +828,19 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                     }
                 }
                 "useEffect" => {
+                    // JS028: useEffect missing dependency array (runs on every render)
+                    if it.arguments.len() == 1 {
+                        self.push_finding(
+                            "JS028",
+                            "React useEffect Missing Dependency Array",
+                            "`useEffect()` called without a dependency array re-runs after every single render."
+                                .to_string(),
+                            Severity::Medium,
+                            Category::Smell,
+                            it.span.start,
+                            "Pass an explicit dependency array (`[]` or `[dep1, dep2]`) as the second argument.",
+                        );
+                    }
                     if let Some(Expression::ArrowFunctionExpression(cb)) =
                         it.arguments.first().and_then(|a| a.as_expression())
                     {
@@ -820,6 +860,22 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                         }
                     }
                 }
+                hook @ ("useState" | "useMemo" | "useCallback" | "useRef" | "useContext" | "useReducer") => {
+                    // JS027: React Hook called inside conditional/loop (Rules of Hooks)
+                    if let Some(frame) = self.fn_stack.last() {
+                        if self.nesting > frame.base_nesting {
+                            self.push_finding(
+                                "JS027",
+                                "Conditional React Hook Call",
+                                format!("React hook `{hook}()` called inside a conditional or loop violates Rules of Hooks."),
+                                Severity::High,
+                                Category::Smell,
+                                it.span.start,
+                                "Call React hooks unconditionally at the top level of your component or custom hook.",
+                            );
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -835,6 +891,40 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                 self.set_interval_offsets.push(it.span.start);
             } else if prop == "clearInterval" {
                 self.has_clear_interval = true;
+            } else if prop == "redirect" {
+                // JS021: Open Redirect via res.redirect(req.query.* / req.body.* / req.params.*)
+                if it
+                    .arguments
+                    .iter()
+                    .filter_map(|a| a.as_expression())
+                    .any(expr_reads_req_input)
+                {
+                    self.push_finding(
+                        "JS021",
+                        "Open Redirect via Unvalidated Request Input",
+                        "Passing `req.query`/`req.params`/`req.body` directly to `.redirect()` enables phishing redirects."
+                            .to_string(),
+                        Severity::High,
+                        Category::Security,
+                        it.span.start,
+                        "Validate redirect targets against an allowlist of relative paths or trusted domains.",
+                    );
+                }
+            } else if matches!(prop, "readFile" | "readFileSync" | "writeFile" | "writeFileSync" | "unlink" | "unlinkSync") {
+                // JS026: Path Traversal in fs.* with req.params/req.query/req.body
+                if let Some(arg) = it.arguments.first().and_then(|a| a.as_expression()) {
+                    if expr_reads_req_input(arg) {
+                        self.push_finding(
+                            "JS026",
+                            "Path Traversal Risk in File System Call",
+                            format!("Passing request input directly into `.{prop}()` risks arbitrary file read/write (`../`)."),
+                            Severity::High,
+                            Category::Security,
+                            it.span.start,
+                            "Resolve with `path.resolve(baseDir, name)` and verify `.startsWith(baseDir + path.sep)`.",
+                        );
+                    }
+                }
             } else if prop == "postMessage" {
                 // JS018: postMessage(..., '*') wildcard targetOrigin (Cloudflare CLIENT-SIDE)
                 if let Some(Expression::StringLiteral(origin)) =
@@ -1230,6 +1320,32 @@ impl<'a> Visit<'a> for JsAnalyzer<'_> {
                 "Use `https://` to protect data in transit.",
             );
         }
+    }
+}
+
+fn expr_reads_req_input(expr: &Expression<'_>) -> bool {
+    match expr {
+        Expression::StaticMemberExpression(mem) => {
+            if let Expression::Identifier(obj) = &mem.object {
+                if matches!(obj.name.as_str(), "req" | "request")
+                    && matches!(mem.property.name.as_str(), "query" | "params" | "body")
+                {
+                    return true;
+                }
+            }
+            expr_reads_req_input(&mem.object)
+        }
+        Expression::ComputedMemberExpression(mem) => expr_reads_req_input(&mem.object),
+        Expression::TemplateLiteral(t) => t.expressions.iter().any(expr_reads_req_input),
+        Expression::BinaryExpression(b) => {
+            expr_reads_req_input(&b.left) || expr_reads_req_input(&b.right)
+        }
+        Expression::CallExpression(c) => c
+            .arguments
+            .iter()
+            .filter_map(|a| a.as_expression())
+            .any(expr_reads_req_input),
+        _ => false,
     }
 }
 

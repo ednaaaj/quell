@@ -731,9 +731,33 @@ fn test_opt_in_audit_deps_all_ecosystems_and_disabled_by_default() {
     let addr = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
         if let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0u8; 8192];
-            let n = stream.read(&mut buf).unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]);
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
+            let mut req_bytes = Vec::new();
+            let mut chunk = [0u8; 4096];
+            while let Ok(n) = stream.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                req_bytes.extend_from_slice(&chunk[..n]);
+                if let Some(pos) = req_bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&req_bytes[..pos]);
+                    let content_len: usize = headers
+                        .lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            if k.eq_ignore_ascii_case("content-length") {
+                                v.trim().parse().ok()
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or(0);
+                    if req_bytes.len() >= pos + 4 + content_len {
+                        break;
+                    }
+                }
+            }
+            let req = String::from_utf8_lossy(&req_bytes);
             let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("{}");
             let parsed: Value = serde_json::from_str(body_str).unwrap_or_default();
             let count = parsed["queries"].as_array().map(|a| a.len()).unwrap_or(0);
@@ -787,6 +811,98 @@ fn test_opt_in_audit_deps_all_ecosystems_and_disabled_by_default() {
         "org.apache.logging.log4j:log4j-core@2.14.1",
     ] {
         assert!(all_msgs.contains(expected_pkg), "missing {expected_pkg} in:\n{all_msgs}");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_framework_nextjs_react_php_python_go_rules() {
+    let dir = make_temp_dir("fw_rules");
+
+    fs::write(
+        dir.join("app.tsx"),
+        r#"
+import fs from "fs";
+import { useEffect, useState } from "react";
+
+export const leaked = process.env.NEXT_PUBLIC_STRIPE_SECRET;
+export const corsCfg = { origin: "*", credentials: true };
+
+export function apiHandler(req: { query: { next: string }; params: { file: string } }, res: { redirect: (u: string) => void }) {
+  res.redirect(req.query.next);
+  return fs.readFileSync(req.params.file);
+}
+
+export function BadComponent({ flag }: { flag: boolean }) {
+  if (flag) {
+    useState(0);
+  }
+  useEffect(() => {
+    console.info("runs every render");
+  });
+  return <div />;
+}
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("controller.php"),
+        r#"<?php
+ini_set('display_errors', '1');
+extract($_POST);
+assert($_GET['x']);
+$body = file_get_contents($_GET['url']);
+header("Location: " . $_GET['next']);
+$rows = DB::raw("SELECT * FROM users WHERE id = $id");
+$tok = mt_rand();
+"#,
+    )
+    .unwrap();
+    fs::write(dir.join("view.blade.php"), "<div>{!! $userHtml !!}</div>\n").unwrap();
+
+    fs::write(
+        dir.join("views.py"),
+        r#"import marshal, os, tarfile
+import xml.etree.ElementTree as ET
+ALLOWED_HOSTS = ['*']
+def view(request, cmd, archive, xml_str, name, user):
+    assert user.is_admin
+    os.system(cmd)
+    tarfile.open(archive).extractall("/tmp/out")
+    ET.fromstring(xml_str)
+    h = mark_safe(f"<b>{name}</b>")
+    q = RawSQL("SELECT * FROM t")
+    m = marshal.loads(b"x")
+    return h, q, m
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("server.go"),
+        r#"package main
+import ("crypto/tls"; "net/http"; "os")
+func handler(w http.ResponseWriter, r *http.Request) {
+    _ = &tls.Config{MinVersion: tls.VersionTLS10}
+    _, _ = os.ReadFile(r.FormValue("path"))
+    _, _ = http.Get(r.URL.Query().Get("u"))
+    _ = http.ListenAndServe(":8080", nil)
+}
+"#,
+    )
+    .unwrap();
+
+    let (code, report) = run_quell_json(&dir, &[]);
+    assert_eq!(code, 1);
+    let ids = rule_ids(&report);
+    for expected in [
+        "SEC034", "JS021", "JS022", "JS026", "JS027", "JS028", "PHP010", "PHP011", "PHP012",
+        "PHP013", "PHP014", "PHP015", "PHP016", "PHP017", "PY015", "PY016", "PY017", "PY018",
+        "PY019", "PY020", "PY021", "PY022", "GO010", "GO011", "GO012", "GO013",
+    ] {
+        assert!(ids.contains(&expected.to_string()), "missing {expected} in {ids:?}");
     }
 
     let _ = fs::remove_dir_all(&dir);

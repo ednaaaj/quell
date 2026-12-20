@@ -45,6 +45,7 @@ Runs on **all text and config files** using an Aho-Corasick pre-filter, linear-t
 | `SEC031` | High | Mailgun / Mailchimp API Key (`key-...`, `...-usN`) |
 | `SEC032` | Critical | AWS Secret Access Key Assignment (`aws_secret_access_key`) |
 | `SEC033` | High | Hardcoded Signing / Encryption / JWT / Session Secret |
+| `SEC034` | Critical | Client-Exposed Public Env Secret (`NEXT_PUBLIC_*`, `VITE_*`, `REACT_APP_*`) |
 
 ---
 
@@ -74,9 +75,14 @@ Parsed natively in Rust via `oxc_parser` on `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`
 | `JS018` | High | Data Leak | `postMessage(..., '*')` wildcard target origin |
 | `JS019` | High | Security | Unverified `jwt.decode()` instead of `jwt.verify()` |
 | `JS020` | High | Security | Prototype pollution (`__proto__` assignment) |
+| `JS021` | High | Security | Open redirect (`res.redirect(req.query/params/body)`) |
+| `JS022` | High | Security | Insecure CORS wildcard (`origin: '*'` with `credentials: true`) |
 | `JS023` | High | Security | Weak `Math.random()` assigned to security/token/OTP/session variable |
 | `JS024` | Medium | Security | Dynamic `new RegExp(var)` construction (ReDoS risk) |
 | `JS025` | High | Security | `href="javascript:..."` XSS vector in JSX |
+| `JS026` | High | Security | Path traversal in `fs.*` calls with `req.params`/`req.query`/`req.body` |
+| `JS027` | High | Smell | Conditional React Hook call inside `if`/loop (Rules of Hooks) |
+| `JS028` | Medium | Smell | React `useEffect()` missing dependency array |
 
 ### Complexity & Code Smells
 | Rule ID | Severity | What It Detects |
@@ -106,11 +112,11 @@ Parsed natively in Rust via `oxc_parser` on `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`
 ## 3. Multi-Language Security & Code Smells
 
 ### Python (`.py`)
-- **Security & Leaks:** `PY001` `eval`/`exec`, `PY002` unsafe `pickle`/`yaml.load` (allows `SafeLoader`), `PY003` `subprocess(..., shell=True)`, `PY004` sensitive `print`/`logging`, `PY006` `verify=False` TLS, `PY007` `hashlib.md5`/`sha1`, `PY008` SQLi f-string/`%`/`.format()`, `PY009` `tempfile.mktemp()`, `PY010` `DEBUG = True`/`debug=True`, `PY011` JWT `verify_signature: False`, `PY012` weak `random` for tokens/secrets, `PY013` `render_template_string()` SSTI, `PY014` weak ciphers (`DES`/`ARC4`/`ECB`).
+- **Security & Leaks:** `PY001` `eval`/`exec`, `PY002` unsafe `pickle`/`yaml.load` (allows `SafeLoader`), `PY003` `subprocess(..., shell=True)`, `PY004` sensitive `print`/`logging`, `PY006` `verify=False` TLS, `PY007` `hashlib.md5`/`sha1`, `PY008` SQLi f-string/`%`/`.format()`, `PY009` `tempfile.mktemp()`, `PY010` `DEBUG = True`/`debug=True`, `PY011` JWT `verify_signature: False`, `PY012` weak `random` for tokens/secrets, `PY013` `render_template_string()` SSTI, `PY014` weak ciphers (`DES`/`ARC4`/`ECB`), `PY015` `os.system`/`os.popen`, `PY016` `extractall()` Zip-Slip, `PY017` `xml.etree` XXE, `PY018` Django `mark_safe()` XSS, `PY019` Django `RawSQL`/`.extra()` SQLi, `PY020` `ALLOWED_HOSTS=['*']`/`@csrf_exempt`, `PY021` `marshal.loads`/`shelve.open` RCE, `PY022` `assert` auth check.
 - **Smells:** `PY005` bare `except:`, `PY101` mutable default arg (`def f(x=[])`), `PY102` wildcard `from ... import *`, `PY103` `== None`/`True`/`False`.
 
 ### Go (`.go`)
-- **Security & Leaks:** `GO001` `InsecureSkipVerify: true`, `GO002` unclosed `os.Open`/`sql.Open`/`http.Get` (missing `defer *.Close()`), `GO003` sensitive `fmt`/`log` print, `GO004` `crypto/md5`/`sha1`, `GO005` `exec.Command("sh", "-c")`, `GO006` SQLi `fmt.Sprintf`/`+`, `GO007` `template.HTML`/`JS`/`URL` XSS bypass, `GO008` `0777` permissions, `GO009` `crypto/des`/`rc4`.
+- **Security & Leaks:** `GO001` `InsecureSkipVerify: true`, `GO002` unclosed `os.Open`/`sql.Open`/`http.Get` (missing `defer *.Close()`), `GO003` sensitive `fmt`/`log` print, `GO004` `crypto/md5`/`sha1`, `GO005` `exec.Command("sh", "-c")`, `GO006` SQLi `fmt.Sprintf`/`+`, `GO007` `template.HTML`/`JS`/`URL` XSS bypass, `GO008` `0777` permissions, `GO009` `crypto/des`/`rc4`, `GO010` weak `tls.VersionTLS10`/`11`, `GO011` `http.ListenAndServe` without timeouts, `GO012` HTTP path traversal, `GO013` HTTP SSRF.
 - **Smells:** `GO101` `panic()` in prod code, `GO102` empty `if err != nil {}`, `GO103` dot import (`import . "..."`).
 
 ### Rust (`.rs`)
@@ -121,8 +127,8 @@ Parsed natively in Rust via `oxc_parser` on `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`
 - **Security & Leaks:** `JV001` `printStackTrace()`, `JV002` sensitive `System.out`/logger, `JV003` `MD5`/`SHA-1`, `JV004` SQL `+` concatenation in `executeQuery`/`executeUpdate`, `JV005` `ObjectInputStream`/`readObject()` RCE, `JV006` `Runtime.exec()`, `JV007` XXE XML parser factory, `JV008` `new Random()`, `JV009` `ALLOW_ALL_HOSTNAME_VERIFIER`, `JV010` weak `DES`/`RC4`/`AES/ECB` cipher.
 - **Smells:** `JV101` empty `catch`, `JV102` catching broad `Throwable`, `JV103` wildcard `import .*`.
 
-### PHP (`.php`)
-- **Security & Leaks:** `PHP001` `eval`/`shell_exec`/`system`/`passthru`, `PHP002` `unserialize($_...)`, `PHP003` `var_dump`/`print_r`, `PHP004` SQLi `mysqli_query`/`->query`, `PHP005` `include`/`require $_GET`, `PHP006` reflected XSS `echo $_POST`, `PHP007` `md5($`/`sha1($`, `PHP008` `CURLOPT_SSL_VERIFYPEER, false`, `PHP009` weak OpenSSL `DES`/`RC4`/`ECB`.
+### PHP & Laravel (`.php`, `.blade.php`)
+- **Security & Leaks:** `PHP001` `eval`/`shell_exec`/`system`/`passthru`, `PHP002` `unserialize($_...)`, `PHP003` `var_dump`/`print_r`, `PHP004` SQLi `mysqli_query`/`->query`, `PHP005` `include`/`require $_GET`, `PHP006` reflected XSS `echo $_POST`, `PHP007` `md5($`/`sha1($`, `PHP008` `CURLOPT_SSL_VERIFYPEER, false`, `PHP009` weak OpenSSL `DES`/`RC4`/`ECB`, `PHP010` `extract($_...)`, `PHP011` `assert($_...)`, `PHP012` `file_get_contents($_...)` SSRF/LFI, `PHP013` `header("Location: " . $_...)` open redirect, `PHP014` Laravel `DB::raw`/`whereRaw` SQLi, `PHP015` Blade `{!! $var !!}` XSS, `PHP016` weak `rand()`/`mt_rand()`, `PHP017` `display_errors`/`debug => true`.
 - **Smells:** `PHP101` `@` error suppression, `PHP102` loose `==`/`!=`, `PHP103` `global $var`.
 
 ---
