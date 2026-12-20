@@ -1,6 +1,6 @@
 {
   "name": "quell-scan",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Fast, local-first Rust + TypeScript code quality & secret leakage CLI with standalone HTML reports",
   "type": "module",
   "bin": {
