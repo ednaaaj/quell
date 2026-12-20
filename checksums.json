@@ -1,4 +1,9 @@
 {
-  "version": "0.2.0",
-  "sha256": {}
+  "version": "0.3.0",
+  "sha256": {
+    "quell-darwin-arm64": "da0f9ac73ac475b8c86c1900de2b6d33dfadcb1409efec76e38fbb78483ee72d",
+    "quell-darwin-x64": "8e442c86e71e189d4998cc9a6faf42f33fd536f912e989e0bea3d187594afa7c",
+    "quell-linux-x64": "3811236101ad556b879d5ddc24069fa7a1ebb68d613d9169d268a0defe2761e4",
+    "quell-win32-x64.exe": "fe85a735ec048c804f3b4f6d46bb6fe44b5e384855f8f9235ce2d487e44fef88"
+  }
 }
