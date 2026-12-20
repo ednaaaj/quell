@@ -1,6 +1,6 @@
 [package]
 name = "quell"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Fast, local-first code quality, secret leakage, and static analysis CLI with standalone HTML reports"
 license = "MIT"
